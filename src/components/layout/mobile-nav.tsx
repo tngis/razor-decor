@@ -6,9 +6,11 @@ import { Suspense, useState } from "react";
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
 import type { Category } from "@/types/domain";
 import { SearchBox } from "./search-box";
+import { useProfileSummary } from "@/features/account/use-profile-summary";
 
 export function MobileNav({ categories }: { categories: Category[] }) {
   const [open, setOpen] = useState(false);
+  const isStaff = useProfileSummary().profile?.isStaff ?? false;
   const close = () => setOpen(false);
   const links = [
     ...categories.map((c) => ({ href: `/category/${c.slug}`, label: c.name })),
@@ -16,6 +18,7 @@ export function MobileNav({ categories }: { categories: Category[] }) {
     { href: "/products", label: "Бүх бүтээгдэхүүн" },
   ];
   const secondary = [
+    ...(isStaff ? [{ href: "/admin", label: "Админ самбар" }] : []),
     { href: "/track", label: "Захиалга шалгах" },
     { href: "/custom-order", label: "Захиалгат ба бөөний хүсэлт" },
     { href: "/help", label: "Тусламж" },

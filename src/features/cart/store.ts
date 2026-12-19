@@ -15,6 +15,8 @@ export type CartItem = {
   sku: string;
   /** Display price only. The server recomputes every price at checkout. */
   unitPrice: number;
+  /** Price before a live sale (display: strikethrough). Undefined when not on sale. */
+  originalUnitPrice?: number;
   imageUrl: string | null;
   quantity: number;
   maxQuantity: number;
@@ -29,6 +31,8 @@ type CartState = {
   remove: (key: string) => void;
   clear: () => void;
   setDrawerOpen: (open: boolean) => void;
+  /** Refresh display prices from the server (see useCartPriceSync). */
+  syncPrices: (prices: Record<string, { price: number; salePrice: number | null }>) => void;
 };
 
 export function lineKey(variantId: string, customization?: PlateCustomization) {
@@ -60,6 +64,20 @@ export const useCart = create<CartState>()(
       remove: (key) => set((s) => ({ items: s.items.filter((i) => i.key !== key) })),
       clear: () => set({ items: [] }),
       setDrawerOpen: (drawerOpen) => set({ drawerOpen }),
+      syncPrices: (prices) =>
+        set((s) => {
+          let changed = false;
+          const items = s.items.map((i) => {
+            const p = prices[i.variantId];
+            if (!p) return i;
+            const unitPrice = p.salePrice ?? p.price;
+            const originalUnitPrice = p.salePrice != null ? p.price : undefined;
+            if (unitPrice === i.unitPrice && originalUnitPrice === i.originalUnitPrice) return i;
+            changed = true;
+            return { ...i, unitPrice, originalUnitPrice };
+          });
+          return changed ? { items } : s;
+        }),
     }),
     {
       name: "rd-cart",

@@ -86,9 +86,13 @@ export type OrderSummary = { id: string; number: string; status: OrderStatus; to
 /** The signed-in customer's orders (RLS-scoped). */
 export async function getMyOrders(status?: OrderStatus, limit = 50): Promise<OrderSummary[]> {
   const supabase = await createClient();
+  const { data: auth } = await supabase.auth.getUser();
+  if (!auth.user) return [];
+  // Filter explicitly: staff RLS can read every order, but "my orders" must stay mine.
   let q = supabase
     .from("orders")
     .select("id, number, status, total, created_at, items:order_items(image_url, quantity)")
+    .eq("user_id", auth.user.id)
     .order("created_at", { ascending: false })
     .limit(limit);
   if (status) q = q.eq("status", status);

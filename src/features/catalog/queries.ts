@@ -3,6 +3,7 @@ import { cache } from "react";
 import { isSupabaseConfigured } from "@/lib/env";
 import { createPublicClient } from "@/lib/supabase/public";
 import type { Category, Product, Review } from "@/types/domain";
+import { attachSales } from "@/features/sale-events/queries";
 import { DEFAULT_HOME_SECTIONS, parseHomeSections, type HomeSection } from "@/features/admin/content/home-sections";
 import type { HeroSlideView } from "@/features/admin/content/hero-slider";
 import { demoCategories, demoProducts } from "./demo-data";
@@ -130,7 +131,8 @@ export const getAllProducts = cache(async (): Promise<Product[]> => {
     .eq("is_active", true)
     .order("created_at", { ascending: false });
   if (error) throw error;
-  return (data as unknown as ProductRow[]).map(mapProduct);
+  // Live sale info (flag `sale_events`) is attached to variants as `variant.sale`.
+  return attachSales((data as unknown as ProductRow[]).map(mapProduct));
 });
 
 export const getProductBySlug = cache(async (slug: string): Promise<Product | null> => {
@@ -142,7 +144,9 @@ export const getProductBySlug = cache(async (slug: string): Promise<Product | nu
     .eq("is_active", true)
     .maybeSingle();
   if (error) throw error;
-  return data ? mapProduct(data as unknown as ProductRow) : null;
+  if (!data) return null;
+  const [product] = await attachSales([mapProduct(data as unknown as ProductRow)]);
+  return product;
 });
 
 export async function getFeaturedProducts(limit = 8) {

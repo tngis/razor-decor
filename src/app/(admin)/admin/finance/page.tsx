@@ -1,8 +1,9 @@
 import Link from "next/link";
 import { Badge } from "@/components/ui/misc";
 import { BarChart } from "@/features/admin/finance/bar-chart";
+import { ProfitSection } from "@/features/admin/finance/costs/profit-section";
 import { PAYMENT_STATUS_LABEL, PAYMENT_STATUS_TONE, type PaymentStatus } from "@/features/admin/finance/labels";
-import { getFinanceSummary, getSalesByDay } from "@/features/admin/finance/queries";
+import { getFinanceSummary, getProfitByMonth, getProfitSummary, getSalesByDay } from "@/features/admin/finance/queries";
 import { RangePicker } from "@/features/admin/finance/range-picker";
 import { firstParam, resolveRange } from "@/features/admin/finance/range";
 import { requireRole } from "@/lib/auth";
@@ -61,7 +62,13 @@ export default async function AdminFinancePage({ searchParams }: PageProps<"/adm
     .limit(PAYMENTS_LIMIT);
   if (pstatus) pq = pq.eq("status", pstatus);
 
-  const [summary, daily, payments] = await Promise.all([getFinanceSummary(supabase, range), getSalesByDay(supabase, range), pq]);
+  const [summary, daily, payments, profit, monthly] = await Promise.all([
+    getFinanceSummary(supabase, range),
+    getSalesByDay(supabase, range),
+    pq,
+    getProfitSummary(supabase, range),
+    getProfitByMonth(supabase, 12),
+  ]);
   const s = summary.data;
   const paymentRows = (payments.data ?? []) as unknown as PaymentRow[];
   const keep = { preset: range.preset, from: range.preset === "custom" ? range.from : undefined, to: range.preset === "custom" ? range.to : undefined };
@@ -94,6 +101,8 @@ export default async function AdminFinancePage({ searchParams }: PageProps<"/adm
             <Kpi label="Төлөгдөөгүй цуцлагдсан" value={String(s.cancelledUnpaidCount)} sub="Хугацаа дууссан / цуцалсан" />
           </section>
       ) : null}
+
+      <ProfitSection profit={profit} monthly={monthly} />
 
       {daily.data ? (
         <section className="flex flex-col gap-3 rounded border p-4">

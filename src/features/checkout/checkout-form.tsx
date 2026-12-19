@@ -12,6 +12,7 @@ import { Field, Input, Select, Textarea } from "@/components/ui/input";
 import { EmptyState, Skeleton } from "@/components/ui/misc";
 import { PhoneVerify } from "@/features/auth/phone-verify";
 import { cartTotals, useCart } from "@/features/cart/store";
+import { useCartPriceSync } from "@/features/cart/use-price-sync";
 import { useHydrated } from "@/features/cart/use-hydrated";
 import { formatMNT } from "@/lib/format";
 import { phoneSchema } from "@/lib/phone";
@@ -57,6 +58,8 @@ export function CheckoutForm({
   const router = useRouter();
   const hydrated = useHydrated();
   const items = useCart((s) => s.items);
+  // Refresh display prices (live sales) before the customer confirms; create_order() is authoritative.
+  useCartPriceSync();
   const [guestChosen, setGuestChosen] = useState(false);
   const [step, setStep] = useState(0);
   const [phoneToken, setPhoneToken] = useState<string | null>(null);
@@ -347,7 +350,12 @@ export function CheckoutForm({
                 <span className="block text-muted-foreground">{i.variantLabel}</span>
                 {i.customization ? <span className="block text-muted-foreground">“{i.customization.mainText}”</span> : null}
               </span>
-              <span className="shrink-0 font-medium">{formatMNT(i.unitPrice * i.quantity)}</span>
+              <span className="flex shrink-0 flex-col items-end">
+                <span className={i.originalUnitPrice ? "font-medium text-danger" : "font-medium"}>{formatMNT(i.unitPrice * i.quantity)}</span>
+                {i.originalUnitPrice && i.originalUnitPrice > i.unitPrice ? (
+                  <s className="text-[12px] text-muted-foreground">{formatMNT(i.originalUnitPrice * i.quantity)}</s>
+                ) : null}
+              </span>
             </li>
           ))}
         </ul>

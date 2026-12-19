@@ -8,10 +8,16 @@ import { ADMIN_NAV } from "./nav";
 
 export function AdminSidebar({ role }: { role: Role }) {
   const pathname = usePathname();
+  const matches = (href: string) =>
+    href === "/admin" ? pathname === "/admin" : pathname === href || pathname.startsWith(`${href}/`);
+  // Most specific item wins, so /admin/finance/costs highlights "Зардал", not "Санхүү".
+  const activeHref = ADMIN_NAV.map((n) => n.href)
+    .filter(matches)
+    .sort((a, b) => b.length - a.length)[0];
   return (
     <nav aria-label="Админ цэс" className="flex flex-col gap-0.5 p-3">
       {ADMIN_NAV.filter((n) => !n.roles || n.roles.includes(role)).map((n) => {
-        const active = n.href === "/admin" ? pathname === "/admin" : pathname.startsWith(n.href);
+        const active = n.href === activeHref;
         return (
           <Link
             key={n.href}

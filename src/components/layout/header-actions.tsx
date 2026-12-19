@@ -1,10 +1,11 @@
 "use client";
 
-import { ShoppingBag, User } from "lucide-react";
-import Link from "next/link";
+import { ShoppingBag } from "lucide-react";
 import { cartTotals, useCart } from "@/features/cart/store";
 import { useHydrated } from "@/features/cart/use-hydrated";
 import { useSession } from "@/features/auth/use-session";
+import { ProfileMenu } from "@/features/account/components/profile-menu";
+import { NotificationBell } from "@/features/notifications/components/bell";
 
 export function HeaderActions() {
   const hydrated = useHydrated();
@@ -15,13 +16,8 @@ export function HeaderActions() {
 
   return (
     <div className="ml-auto flex items-center gap-1 md:ml-0">
-      <Link
-        href={user ? "/account" : "/login"}
-        aria-label={user ? "Миний булан" : "Нэвтрэх"}
-        className="flex size-11 items-center justify-center rounded hover:bg-muted"
-      >
-        <User className="size-[22px]" strokeWidth={1.8} />
-      </Link>
+      {user ? <NotificationBell key={user.id} userId={user.id} /> : null}
+      <ProfileMenu />
       <button
         type="button"
         onClick={() => setDrawerOpen(true)}

@@ -49,11 +49,19 @@ export default async function AdminCustomerPage({ params }: PageProps<"/admin/cu
           <div className="flex flex-wrap items-center gap-3">
             <h1 className="text-3xl font-bold">{p.fullName || "Нэргүй"}</h1>
             <Badge tone={ROLE_TONE[p.role]}>{ROLE_LABEL[p.role]}</Badge>
+            {p.marketingOptOut ? <Badge tone="neutral">Маркетинг SMS-ээс татгалзсан</Badge> : null}
           </div>
+          {p.deletionRequestedAt ? (
+            <p role="alert" className="rounded border border-danger/40 bg-danger/5 px-4 py-3 text-sm">
+              Харилцагч {formatDateTime(p.deletionRequestedAt)}-нд бүртгэлээ устгах хүсэлт илгээсэн. Утсаар холбогдож баталгаажуулна уу.
+            </p>
+          ) : null}
           <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-[15px]">
             <dt className="text-muted-foreground">Утас</dt><dd>{p.phone ?? "—"}</dd>
             <dt className="text-muted-foreground">Имэйл</dt><dd>{p.email ?? "—"}</dd>
             <dt className="text-muted-foreground">Бүртгүүлсэн</dt><dd>{formatDateTime(p.createdAt)}</dd>
+            {p.birthday ? <><dt className="text-muted-foreground">Төрсөн өдөр</dt><dd>{formatDate(p.birthday)}</dd></> : null}
+            {p.car ? <><dt className="text-muted-foreground">Машин</dt><dd>{p.car}</dd></> : null}
           </dl>
         </div>
 

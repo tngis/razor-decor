@@ -5,16 +5,21 @@ import { usePathname, useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { cn } from "@/lib/utils";
 
-const LINKS = [
-  { href: "/account", label: "Тойм" },
-  { href: "/account/orders", label: "Захиалгууд" },
-  { href: "/account/addresses", label: "Хаягууд" },
-  { href: "/account/points", label: "Оноо" },
-];
+type NavLink = { href: string; label: string; show?: boolean };
 
-export function AccountNav() {
+export function AccountNav({ profile = true, notifications = false, points = true }: { profile?: boolean; notifications?: boolean; points?: boolean }) {
   const pathname = usePathname();
   const router = useRouter();
+  const LINKS = (
+    [
+      { href: "/account", label: "Тойм" },
+      { href: "/account/orders", label: "Захиалгууд" },
+      { href: "/account/profile", label: "Миний мэдээлэл", show: profile },
+      { href: "/account/addresses", label: "Хаягууд" },
+      { href: "/account/points", label: "Оноо", show: points },
+      { href: "/account/notifications", label: "Мэдэгдэл", show: notifications },
+    ] satisfies NavLink[]
+  ).filter((l: NavLink) => l.show !== false);
   return (
     <nav aria-label="Миний булан" className="flex shrink-0 gap-1 overflow-x-auto md:w-52 md:flex-col">
       {LINKS.map((l) => {

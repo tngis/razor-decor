@@ -180,3 +180,96 @@ export async function getCncFunnel(db: SupabaseClient, range: DateRange): Promis
     })),
   };
 }
+
+/* ------------------------------------------------------------------ */
+/* Profit (migration 20261219000018)                                    */
+/* ------------------------------------------------------------------ */
+
+export type ProfitSummary = {
+  netSales: number;
+  cncRevenue: number;
+  revenue: number;
+  itemsQty: number;
+  itemsQtyCosted: number;
+  /** Share of sold item quantity whose variant has a unit cost, 0–1 (1 when nothing sold). */
+  coverage: number;
+  cogs: number;
+  costedRevenue: number;
+  operatingCosts: number;
+  grossProfit: number;
+  profit: number;
+  costsByCategory: { categoryId: string; code: string; name: string; amount: number; count: number }[];
+};
+
+export type MonthlyProfit = {
+  /** yyyy-MM-01 */
+  month: string;
+  netSales: number;
+  cncRevenue: number;
+  revenue: number;
+  cogs: number;
+  itemsQty: number;
+  itemsQtyCosted: number;
+  operatingCosts: number;
+  profit: number;
+};
+
+function profitFail(message: string): { data: null; error: string } {
+  console.error("[admin-profit]", message);
+  return {
+    data: null,
+    error: /function .* does not exist|Could not find the function/i.test(message)
+      ? "Ашгийн функц олдсонгүй. 20261219000018 migration-г хэрэгжүүлнэ үү."
+      : "Ашгийн тайлан ачаалахад алдаа гарлаа.",
+  };
+}
+
+export async function getProfitSummary(db: SupabaseClient, range: DateRange): Promise<ReportResult<ProfitSummary>> {
+  const { data, error } = await db.rpc("admin_profit_summary", rangeArgs(range));
+  if (error) return profitFail(error.message);
+  const r = (data ?? {}) as Row;
+  const itemsQty = n(r.items_qty);
+  const itemsQtyCosted = n(r.items_qty_costed);
+  return {
+    error: null,
+    data: {
+      netSales: n(r.net_sales),
+      cncRevenue: n(r.cnc_revenue),
+      revenue: n(r.revenue),
+      itemsQty,
+      itemsQtyCosted,
+      coverage: itemsQty > 0 ? itemsQtyCosted / itemsQty : 1,
+      cogs: n(r.cogs),
+      costedRevenue: n(r.costed_revenue),
+      operatingCosts: n(r.operating_costs),
+      grossProfit: n(r.gross_profit),
+      profit: n(r.profit),
+      costsByCategory: ((r.costs_by_category ?? []) as Row[]).map((c) => ({
+        categoryId: String(c.category_id),
+        code: String(c.code ?? ""),
+        name: String(c.name ?? ""),
+        amount: n(c.amount),
+        count: n(c.count),
+      })),
+    },
+  };
+}
+
+export async function getProfitByMonth(db: SupabaseClient, months = 12): Promise<ReportResult<MonthlyProfit[]>> {
+  const { data, error } = await db.rpc("admin_profit_by_month", { p_months: months });
+  if (error) return profitFail(error.message);
+  return {
+    error: null,
+    data: ((data ?? []) as Row[]).map((r) => ({
+      month: String(r.month),
+      netSales: n(r.net_sales),
+      cncRevenue: n(r.cnc_revenue),
+      revenue: n(r.net_sales) + n(r.cnc_revenue),
+      cogs: n(r.cogs),
+      itemsQty: n(r.items_qty),
+      itemsQtyCosted: n(r.items_qty_costed),
+      operatingCosts: n(r.operating_costs),
+      profit: n(r.profit),
+    })),
+  };
+}

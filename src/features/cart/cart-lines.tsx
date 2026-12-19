@@ -6,9 +6,11 @@ import { PicturePlaceholder } from "@/components/ui/misc";
 import { QuantityInput } from "@/components/ui/quantity";
 import { formatMNT } from "@/lib/format";
 import { useCart } from "./store";
+import { useCartPriceSync } from "./use-price-sync";
 
 export function CartLines({ compact }: { compact?: boolean }) {
   const { items, setQuantity, remove } = useCart();
+  useCartPriceSync();
   return (
     <ul className="divide-y">
       {items.map((i) => (
@@ -26,9 +28,21 @@ export function CartLines({ compact }: { compact?: boolean }) {
               <Link href={`/products/${i.slug}`} className="font-semibold leading-snug">
                 {i.name}
               </Link>
-              <span className="shrink-0 font-semibold">{formatMNT(i.unitPrice * i.quantity)}</span>
+              <span className="flex shrink-0 flex-col items-end">
+                <span className={i.originalUnitPrice ? "font-semibold text-danger" : "font-semibold"}>
+                  {formatMNT(i.unitPrice * i.quantity)}
+                </span>
+                {i.originalUnitPrice && i.originalUnitPrice > i.unitPrice ? (
+                  <s className="text-[13px] text-muted-foreground">{formatMNT(i.originalUnitPrice * i.quantity)}</s>
+                ) : null}
+              </span>
             </div>
             <span className="text-sm text-muted-foreground">{i.variantLabel}</span>
+            {i.originalUnitPrice && i.originalUnitPrice > i.unitPrice ? (
+              <span className="text-[13px] text-danger">
+                Хямдралтай: {formatMNT(i.unitPrice)} / ш <s className="text-muted-foreground">{formatMNT(i.originalUnitPrice)}</s>
+              </span>
+            ) : null}
             {i.customization ? (
               <span className="text-sm text-muted-foreground">
                 “{i.customization.mainText}”{i.customization.subText ? ` · ${i.customization.subText}` : ""}

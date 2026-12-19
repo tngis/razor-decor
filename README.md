@@ -49,9 +49,12 @@ pnpm db:test     # needs a local Postgres; applies migrations and runs the order
 
 ## Not done yet
 
-- Admin → Promotions (discount codes / sale events): needs pricing changes inside the `create_order` RPC, planned separately.
-- Storefront: no feedback form writes to `feedback`; return requests and reviews are sent without photos; no customer toggle for `profiles.marketing_opt_out`, and broadcasts carry no unsubscribe line.
+- AI product images need `OPENAI_API_KEY` (optional `OPENAI_IMAGE_MODEL`, default `gpt-image-1`); without it the panel is disabled.
+- Sale events: the plate customizer page still shows the base price (cart and `create_order` charge the sale price).
+- Finance: COGS uses each variant's current unit cost, not the cost at the time of sale; unknown costs count as 0.
+- Storefront: no feedback form writes to `feedback`; return requests and reviews are sent without photos; broadcasts carry no unsubscribe line.
 - Loyalty `point_value` is stored but `create_order` still treats 1 point as ₮1.
-- Product options/variants are saved in several writes, not one transaction (an RPC would make it atomic).
-- Sentry, Crisp, OpenAI image generation, 3D hero, Playwright e2e, Excel (.xlsx) reports (CSV export exists).
-- Real copy for help/terms/privacy and delivery fees (placeholders in `[...]`); store phone/email/address come from Admin → Settings.
+- Product options/variants are saved in several writes, not one transaction.
+- No `sitemap.ts` yet (`getPublishedSlugs()` in `features/blog/queries.ts` is ready for it).
+- Sentry, Crisp, 3D hero, Playwright e2e, Excel (.xlsx) reports (CSV export exists).
+- Real copy for terms/privacy and delivery fees (placeholders in `[...]`).

@@ -1,9 +1,11 @@
 import Link from "next/link";
 import { Container } from "@/components/ui/misc";
+import { isBlogEnabled } from "@/features/blog/queries";
 import type { StoreInfo } from "@/lib/settings";
 import type { Category } from "@/types/domain";
 
-export function SiteFooter({ categories, store }: { categories: Category[]; store: StoreInfo }) {
+export async function SiteFooter({ categories, store }: { categories: Category[]; store: StoreInfo }) {
+  const blogEnabled = await isBlogEnabled();
   return (
     <footer className="mt-auto bg-inverse text-inverse-foreground">
       <Container className="grid gap-8 py-14 sm:grid-cols-2 lg:grid-cols-4">
@@ -26,6 +28,7 @@ export function SiteFooter({ categories, store }: { categories: Category[]; stor
           <Link href="/track" className="text-inverse-muted hover:text-inverse-foreground">Захиалга шалгах</Link>
           <Link href="/help#delivery" className="text-inverse-muted hover:text-inverse-foreground">Хүргэлт, буцаалт</Link>
           <Link href="/help#faq" className="text-inverse-muted hover:text-inverse-foreground">Түгээмэл асуулт</Link>
+          {blogEnabled ? <Link href="/blog" className="text-inverse-muted hover:text-inverse-foreground">Блог</Link> : null}
           <Link href="/about" className="text-inverse-muted hover:text-inverse-foreground">Бидний тухай</Link>
         </nav>
         <div className="flex flex-col gap-2.5 text-sm">

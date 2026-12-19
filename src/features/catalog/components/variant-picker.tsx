@@ -1,8 +1,19 @@
 "use client";
 
+import { variantSale } from "@/features/sale-events/types";
 import { cn } from "@/lib/utils";
 import type { Product } from "@/types/domain";
 import { isValueAvailable, type Selection } from "../variants";
+
+/** Whether a variant compatible with the other picks and this value is on a live sale. */
+function isValueOnSale(product: Product, selection: Selection, optionName: string, value: string) {
+  return product.variants.some(
+    (v) =>
+      variantSale(v) &&
+      v.options[optionName] === value &&
+      product.options.every((o) => o.name === optionName || !selection[o.name] || v.options[o.name] === selection[o.name]),
+  );
+}
 
 export function VariantPicker({
   product,
@@ -38,6 +49,7 @@ export function VariantPicker({
               {opt.values.map((v) => {
                 const on = current === v.value;
                 const available = isValueAvailable(product, selection, opt.name, v.value);
+                const onSale = isValueOnSale(product, selection, opt.name, v.value);
                 if (opt.type === "color") {
                   return (
                     <button
@@ -57,6 +69,11 @@ export function VariantPicker({
                         style={{ background: v.swatch ?? undefined }}
                       />
                       {!available ? <span className="absolute h-0.5 w-9 rotate-45 bg-muted-foreground" aria-hidden /> : null}
+                      {onSale ? (
+                        <span className="absolute -right-0.5 -top-0.5 rounded-full bg-danger px-1 text-[10px] font-bold leading-4 text-white" aria-hidden>
+                          %
+                        </span>
+                      ) : null}
                     </button>
                   );
                 }
@@ -66,8 +83,9 @@ export function VariantPicker({
                     type="button"
                     onClick={() => onChange(opt.name, v.value)}
                     aria-pressed={on}
+                    aria-label={onSale ? `${v.value} (хямдралтай)` : undefined}
                     className={cn(
-                      "min-h-11 min-w-14 rounded border px-4 text-[15px] font-medium transition-colors",
+                      "relative min-h-11 min-w-14 rounded border px-4 text-[15px] font-medium transition-colors",
                       on
                         ? "border-foreground bg-foreground text-background"
                         : "border-border-strong hover:border-foreground",
@@ -75,6 +93,11 @@ export function VariantPicker({
                     )}
                   >
                     {v.value}
+                    {onSale ? (
+                      <span className="absolute -right-1.5 -top-1.5 rounded-full bg-danger px-1 text-[10px] font-bold leading-4 text-white" aria-hidden>
+                        %
+                      </span>
+                    ) : null}
                   </button>
                 );
               })}

@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requireRole } from "@/lib/auth";
+import { isImageAiConfigured } from "@/lib/ai/openai-images";
 import { sanitizeRichText } from "@/lib/sanitize";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
@@ -17,6 +18,7 @@ import {
   type OptionsVariantsInput,
   type ProductInput,
 } from "./schema";
+import { AI_CANDIDATE_BUCKET, AI_CANDIDATE_RE, AI_MAX_VARIANTS, aiCandidatePrefix, type AiProductContext } from "./ai/presets";
 
 type Result<T = object> = ({ ok: true } & T) | { error: string };
 
@@ -226,6 +228,14 @@ export async function addProductImage(productId: string, path: string, alt: stri
   if (!idSchema.safeParse(productId).success || !path.startsWith(`products/${productId}/`) || path.includes("..")) {
     return { error: "Буруу зураг" };
   }
+  const r = await insertProductImage(productId, path, alt);
+  if ("error" in r) return r;
+  revalidateCatalog(productId);
+  return { ok: true };
+}
+
+/** Appends a product_images row (last position) for an object already in the product-images bucket. */
+async function insertProductImage(productId: string, path: string, alt: string | null): Promise<Result> {
   const supabase = await createClient();
   const db = createAdminClient();
   const { data: url } = db.storage.from(BUCKET).getPublicUrl(path);
@@ -243,7 +253,6 @@ export async function addProductImage(productId: string, path: string, alt: stri
     position: (last?.position ?? -1) + 1,
   });
   if (error) return { error: dbError(error) };
-  revalidateCatalog(productId);
   return { ok: true };
 }
 
@@ -285,6 +294,78 @@ export async function deleteProductImage(productId: string, imageId: string): Pr
     if (!count) await createAdminClient().storage.from(BUCKET).remove([path]);
   }
   revalidateCatalog(productId);
+  return { ok: true };
+}
+
+// ---------------------------------------------------------------------------
+// AI images (generation itself runs in /api/admin/ai/product-images)
+// ---------------------------------------------------------------------------
+
+/** Whether the AI panel can be used, plus the product facts its default prompts are built from. */
+export async function getAiImageStatus(productId: string): Promise<Result<{ configured: boolean; context: AiProductContext }>> {
+  await requireRole([...STAFF]);
+  if (!idSchema.safeParse(productId).success) return { error: "Буруу бараа" };
+  const supabase = await createClient();
+  const { data } = await supabase
+    .from("products")
+    .select("name, short_description, category:categories(name)")
+    .eq("id", productId)
+    .maybeSingle();
+  if (!data) return { error: "Бараа олдсонгүй" };
+  const cat = data.category as { name: string } | { name: string }[] | null;
+  const category = Array.isArray(cat) ? (cat[0]?.name ?? null) : (cat?.name ?? null);
+  return {
+    ok: true,
+    configured: isImageAiConfigured(),
+    context: { name: data.name, category, shortDescription: data.short_description },
+  };
+}
+
+const aiPathsSchema = z.object({
+  productId: z.uuid(),
+  paths: z.array(z.string().regex(AI_CANDIDATE_RE, "Буруу зураг")).min(1).max(AI_MAX_VARIANTS * 4),
+});
+
+/** Copies the picked AI candidates into product-images as products/<id>/ai-<uuid>.<ext> and attaches them. */
+export async function saveAiImages(input: { productId: string; paths: string[]; alt?: string }): Promise<Result<{ saved: number }>> {
+  await requireRole([...STAFF]);
+  const parsed = aiPathsSchema.safeParse(input);
+  if (!parsed.success) return { error: firstIssue(parsed.error) };
+  const { productId, paths } = parsed.data;
+  if (paths.some((p) => !p.startsWith(aiCandidatePrefix(productId)))) return { error: "Буруу зураг" };
+  const db = createAdminClient();
+  let saved = 0;
+  for (const path of paths) {
+    const { data: blob, error: dlErr } = await db.storage.from(AI_CANDIDATE_BUCKET).download(path);
+    if (dlErr || !blob) return { error: saved ? `${saved} зураг хадгалагдсан, бусдын хугацаа дууссан байна` : "Зургийн хугацаа дууссан. Дахин үүсгэнэ үү." };
+    const ext = path.split(".").pop()!;
+    const dest = `products/${productId}/ai-${randomUUID()}.${ext}`;
+    const contentType = ext === "jpg" ? "image/jpeg" : `image/${ext}`;
+    const { error: upErr } = await db.storage.from(BUCKET).upload(dest, blob, { contentType });
+    if (upErr) {
+      console.error(upErr);
+      return { error: "Зургийг хадгалж чадсангүй" };
+    }
+    const r = await insertProductImage(productId, dest, input.alt ?? null);
+    if ("error" in r) {
+      await db.storage.from(BUCKET).remove([dest]);
+      return r;
+    }
+    await db.storage.from(AI_CANDIDATE_BUCKET).remove([path]);
+    saved++;
+  }
+  revalidateCatalog(productId);
+  return { ok: true, saved };
+}
+
+/** Deletes AI candidates staff did not want (stale ones are also swept on the next generation). */
+export async function discardAiImages(input: { productId: string; paths: string[] }): Promise<Result> {
+  await requireRole([...STAFF]);
+  const parsed = aiPathsSchema.safeParse(input);
+  if (!parsed.success) return { error: firstIssue(parsed.error) };
+  const { productId, paths } = parsed.data;
+  if (paths.some((p) => !p.startsWith(aiCandidatePrefix(productId)))) return { error: "Буруу зураг" };
+  await createAdminClient().storage.from(AI_CANDIDATE_BUCKET).remove(paths);
   return { ok: true };
 }
 

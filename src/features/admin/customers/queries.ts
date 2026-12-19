@@ -115,7 +115,7 @@ export async function getCustomerDetail(id: string) {
   const supabase = await createClient();
   const { data: p } = await supabase
     .from("profiles")
-    .select("id, phone, full_name, email, role, points_balance, created_at, updated_at")
+    .select("id, phone, full_name, email, role, points_balance, created_at, updated_at, marketing_opt_out, birthday, gender, car_make, car_model, car_plate, deletion_requested_at")
     .eq("id", id)
     .maybeSingle();
   if (!p) return null;
@@ -171,6 +171,10 @@ export async function getCustomerDetail(id: string) {
       role: p.role as Role,
       pointsBalance: p.points_balance as number,
       createdAt: p.created_at as string,
+      marketingOptOut: Boolean(p.marketing_opt_out),
+      birthday: (p.birthday as string | null) ?? null,
+      car: [p.car_make, p.car_model, p.car_plate].filter(Boolean).join(" · ") || null,
+      deletionRequestedAt: (p.deletion_requested_at as string | null) ?? null,
     },
     addresses: (addresses.data ?? []) as {
       id: string;

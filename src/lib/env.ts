@@ -39,6 +39,8 @@ const serverSchema = z.object({
   TELEGRAM_BOT_TOKEN: z.string().optional(),
   TELEGRAM_ADMIN_CHAT_ID: z.string().optional(),
   CRON_SECRET: z.string().optional(),
+  OPENAI_API_KEY: z.string().optional(),
+  OPENAI_IMAGE_MODEL: z.string().optional(),
 });
 
 export type ServerEnv = z.infer<typeof serverSchema>;

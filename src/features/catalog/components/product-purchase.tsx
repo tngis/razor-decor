@@ -5,6 +5,8 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { QuantityInput } from "@/components/ui/quantity";
 import { useCart } from "@/features/cart/store";
+import { SaleCountdown } from "@/features/sale-events/countdown";
+import { discountPercent, effectivePrice, productSale, variantSale } from "@/features/sale-events/types";
 import { formatMNT } from "@/lib/format";
 import type { Product } from "@/types/domain";
 import { findVariant, initialSelection, missingOptions, priceRange, variantLabel, type Selection } from "../variants";
@@ -20,12 +22,19 @@ export function ProductPurchase({ product, children }: { product: Product; child
 
   const variant = findVariant(product, selection);
   const missing = missingOptions(product, selection);
-  const range = priceRange(product.variants, selection);
+  // Sale prices come from SQL variant_sale_prices() via catalog queries; base price otherwise.
+  const range = priceRange(
+    product.variants.map((v) => ({ ...v, price: effectivePrice(v) })),
+    selection,
+  );
+  const sale = variant ? variantSale(variant) : null;
+  const productSaleInfo = productSale(product);
+  const unitPrice = variant ? effectivePrice(variant) : range.min;
   const soldOut = variant ? variant.available <= 0 : false;
   const colorOpt = product.options.find((o) => o.type === "color");
 
   const price = variant
-    ? formatMNT(variant.price)
+    ? formatMNT(unitPrice)
     : range.min === range.max
       ? formatMNT(range.min)
       : `${formatMNT(range.min)}-с`;
@@ -40,7 +49,8 @@ export function ProductPurchase({ product, children }: { product: Product; child
       variantId: variant.id,
       variantLabel: variantLabel(variant),
       sku: variant.sku,
-      unitPrice: variant.price,
+      unitPrice: effectivePrice(variant),
+      originalUnitPrice: sale ? variant.price : undefined,
       imageUrl: variant.imageUrl ?? product.images[0]?.url ?? null,
       quantity: qty,
       maxQuantity: variant.available,
@@ -78,12 +88,32 @@ export function ProductPurchase({ product, children }: { product: Product; child
           ) : null}
         </div>
         <div className="flex flex-col gap-1">
-          <span className="text-[28px] font-bold" aria-live="polite">
-            {price}
+          <span className="flex flex-wrap items-baseline gap-x-3 gap-y-1" aria-live="polite">
+            <span className={sale || (!variant && productSaleInfo) ? "text-[28px] font-bold text-danger" : "text-[28px] font-bold"}>
+              {price}
+            </span>
+            {variant && sale ? (
+              <>
+                <s className="text-lg text-muted-foreground">{formatMNT(variant.price)}</s>
+                <span className="rounded bg-danger px-2 py-0.5 text-sm font-semibold text-white">
+                  −{discountPercent(variant.price, sale.salePrice)}%
+                </span>
+              </>
+            ) : !variant && productSaleInfo && productSaleInfo.maxPercent > 0 ? (
+              <span className="rounded bg-danger px-2 py-0.5 text-sm font-semibold text-white">
+                −{productSaleInfo.maxPercent}% хүртэл
+              </span>
+            ) : null}
           </span>
+          {sale || (!variant && productSaleInfo) ? (
+            <span className="text-sm font-medium text-danger">
+              {(sale ?? productSaleInfo)!.eventName} ·{" "}
+              <SaleCountdown endsAt={(sale ?? productSaleInfo)!.endsAt} />
+            </span>
+          ) : null}
           {variant ? (
             <span className="text-sm text-muted-foreground">
-              Энэ худалдан авалтаар +{Math.floor(variant.price * qty * 0.01)} оноо цуглуулна
+              Энэ худалдан авалтаар +{Math.floor(unitPrice * qty * 0.01)} оноо цуглуулна
             </span>
           ) : null}
           {product.bundleNote ? <span className="text-sm text-muted-foreground">{product.bundleNote}</span> : null}

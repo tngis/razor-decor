@@ -1,18 +1,24 @@
 import type { Metadata } from "next";
 import { ProsePage } from "@/components/layout/prose-page";
 import { Accordion } from "@/components/ui/accordion";
+import { getFaqGroups } from "@/features/faq/queries";
+import { sanitizeRichText } from "@/lib/sanitize";
 
 export const metadata: Metadata = { title: "Тусламж: хүргэлт, буцаалт, түгээмэл асуулт" };
 
-const FAQ = [
-  { q: "Захиалга хэд хоногт ирэх вэ?", a: "Улаанбаатар хот дотор бэлэн бараа 1–2 хоногт хүргэгдэнэ. Захиалгаар хийх бараа (дугаарын хавтан г.м.) барааны хуудсанд заасан хугацаанд бэлэн болно." },
-  { q: "Бүртгэлгүй захиалж болох уу?", a: "Болно. Утасны дугаараа SMS кодоор баталгаажуулаад захиална. Дараа нь ижил дугаараар бүртгүүлбэл захиалга тань бүртгэлд холбогдоно." },
-  { q: "Ямар төлбөрийн арга байдаг вэ?", a: "QPay болон банкны апп-аар төлнө." },
-  { q: "Урамшууллын оноо хэрхэн ажилладаг вэ?", a: "Төлөгдсөн захиалгын барааны дүнгийн 1%-ийг оноогоор авна. 1 оноо = 1₮ бөгөөд дараагийн захиалгадаа хасуулна." },
-  { q: "Захиалгаа хэрхэн хянах вэ?", a: "Нэвтэрсэн бол “Миний захиалгууд”-аас, бүртгэлгүй бол “Захиалга шалгах” хэсэгт утас, захиалгын дугаараа оруулна." },
-];
+export const revalidate = 300;
 
-export default function HelpPage() {
+export default async function HelpPage() {
+  const groups = await getFaqGroups();
+  const faqAccordion = (items: { id: string; question: string; answerHtml: string }[]) => (
+    <Accordion
+      items={items.map((f) => ({
+        id: f.id,
+        title: f.question,
+        content: <div className="space-y-3 [&_a]:underline [&_ol]:list-decimal [&_ol]:pl-5" dangerouslySetInnerHTML={{ __html: sanitizeRichText(f.answerHtml) }} />,
+      }))}
+    />
+  );
   return (
     <ProsePage title="Тусламж">
       <h2 id="delivery" className="scroll-mt-24">Хүргэлтийн нөхцөл</h2>
@@ -28,7 +34,14 @@ export default function HelpPage() {
         <li>“Захиалгын дэлгэрэнгүй” хэсгээс буцаах хүсэлт илгээнэ.</li>
       </ul>
       <h2 id="faq" className="scroll-mt-24">Түгээмэл асуулт</h2>
-      <Accordion items={FAQ.map((f, i) => ({ id: String(i), title: f.q, content: <p>{f.a}</p> }))} />
+      {groups.length === 1
+        ? faqAccordion(groups[0].items)
+        : groups.map((g) => (
+            <section key={g.category} className="flex flex-col gap-2">
+              <h3 className="mt-2 text-lg font-semibold">{g.category}</h3>
+              {faqAccordion(g.items)}
+            </section>
+          ))}
     </ProsePage>
   );
 }

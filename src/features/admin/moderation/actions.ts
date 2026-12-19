@@ -5,6 +5,8 @@ import { z } from "zod";
 import { requireRole } from "@/lib/auth";
 import { sendSms } from "@/lib/integrations/wesend";
 import { createClient } from "@/lib/supabase/server";
+import { returnNotification } from "@/features/notifications/messages";
+import { notifyUser } from "@/features/notifications/server";
 
 type Result = { ok: true } | { error: string };
 
@@ -79,18 +81,20 @@ export async function updateReturnRequest(id: string, action: "approve" | "rejec
     .update({ status: RETURN_TO[v.action], ...(v.note ? { admin_note: v.note } : {}) })
     .eq("id", v.id)
     .eq("status", RETURN_FROM[v.action])
-    .select("id, order_id, orders(number, phone)")
+    .select("id, order_id, user_id, orders(number, phone, user_id)")
     .maybeSingle();
   if (error) return { error: error.message };
   if (!r) return { error: "Төлөв шилжүүлэх боломжгүй" };
 
-  const order = r.orders as unknown as { number: string; phone: string } | null;
+  const order = r.orders as unknown as { number: string; phone: string; user_id: string | null } | null;
   if (order && v.action !== "complete") {
     const text =
       v.action === "approve"
         ? `Razor Decor: ${order.number} захиалгын буцаалтын хүсэлт зөвшөөрөгдлөө. Бид тантай удахгүй холбогдоно.`
         : `Razor Decor: ${order.number} захиалгын буцаалтын хүсэлтийг хүлээн авах боломжгүй. Шалтгаан: ${v.note}`;
     await sendSms(order.phone, text).catch((e) => console.error(e));
+    const userId = (r.user_id as string | null) ?? order.user_id;
+    if (userId) await notifyUser(userId, returnNotification({ orderId: r.order_id, orderNumber: order.number }, v.action === "approve", v.note));
   }
   revalidatePath("/admin/returns");
   revalidatePath(`/admin/returns/${v.id}`);

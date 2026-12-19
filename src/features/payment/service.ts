@@ -6,6 +6,8 @@ import { notifyAdmins, orderPaidMessage } from "@/lib/integrations/notify";
 import { sendSms } from "@/lib/integrations/wesend";
 import { signAccess } from "@/lib/otp";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { cncNotification, orderNotification } from "@/features/notifications/messages";
+import { notifyUser } from "@/features/notifications/server";
 
 type PaymentRow = {
   id: string;
@@ -157,19 +159,32 @@ export async function confirmPayment(paymentId: string): Promise<PaymentRow["sta
     if (error) throw error;
     if (changed) await afterOrderPaid(p.order_id);
   } else if (p.cnc_request_id) {
-    const { error } = await db.rpc("mark_cnc_paid", { p_cnc_id: p.cnc_request_id, p_payment_id: p.id });
+    const { data: changed, error } = await db.rpc("mark_cnc_paid", { p_cnc_id: p.cnc_request_id, p_payment_id: p.id });
     if (error) throw error;
+    if (changed) await afterCncPaid(p.cnc_request_id);
   }
   return "paid";
 }
 
 async function afterOrderPaid(orderId: string) {
   const db = createAdminClient();
-  const { data: o } = await db.from("orders").select("id, number, total, customer_name, phone").eq("id", orderId).single();
+  const { data: o } = await db.from("orders").select("id, number, total, customer_name, phone, user_id").eq("id", orderId).single();
   if (!o) return;
   const link = `${env.NEXT_PUBLIC_SITE_URL}/order/${o.id}/success?t=${signAccess("order", o.id)}`;
   await Promise.allSettled([
     sendSms(o.phone, `Razor Decor: ${o.number} захиалгын төлбөр төлөгдлөө. Явц: ${link}`),
     notifyAdmins(orderPaidMessage(o)),
+    notifyOrderPaid(o),
   ]);
+}
+
+async function notifyOrderPaid(o: { id: string; number: string; user_id: string | null }) {
+  const notice = orderNotification(o, "paid");
+  if (o.user_id && notice) await notifyUser(o.user_id, notice);
+}
+
+async function afterCncPaid(cncId: string) {
+  const { data: c } = await createAdminClient().from("cnc_requests").select("id, number, user_id").eq("id", cncId).single();
+  const notice = c ? cncNotification(c, "paid") : null;
+  if (c?.user_id && notice) await notifyUser(c.user_id, notice);
 }
