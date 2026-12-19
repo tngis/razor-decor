@@ -1,0 +1,36 @@
+# Minimal Supabase CLI config for local development (`supabase start`).
+project_id = "razor-decor-web"
+
+[api]
+port = 54321
+schemas = ["public", "storage"]
+
+[db]
+port = 54322
+major_version = 17
+
+[studio]
+port = 54323
+
+[auth]
+site_url = "http://localhost:3000"
+additional_redirect_urls = ["http://localhost:3000"]
+jwt_expiry = 3600
+enable_signup = true
+
+[auth.sms]
+enable_signup = true
+enable_confirmations = true
+max_frequency = "60s"
+otp_length = 6
+otp_expiry = 300
+
+# Supabase sends phone OTPs through our "Send SMS" hook, which delivers them via WeSend.
+[auth.hook.send_sms]
+enabled = true
+uri = "http://host.docker.internal:3000/api/auth/sms-hook"
+secrets = "env(SUPABASE_AUTH_SMS_HOOK_SECRET)"
+
+[auth.sms.test_otp]
+# Local only: this number always accepts 123456.
+97699000000 = "123456"

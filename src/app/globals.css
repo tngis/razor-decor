@@ -1,0 +1,94 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Razor Decor: black & white, industrial. Tokens follow the approved design. */
+:root {
+  --background: #ffffff;
+  --foreground: #111111;
+  --muted: #f3f3f1;
+  --muted-foreground: #5f5f5a;
+  --subtle-foreground: #44443f;
+  --border: #e2e2de;
+  --border-strong: #cfcfca;
+  --inverse: #111111;
+  --inverse-foreground: #ffffff;
+  --inverse-muted: #d6d6d2;
+  --inverse-surface: #2a2a28;
+  --inverse-border: #3a3a37;
+  --danger: #b42318;
+  --success: #1f7a3a;
+  --warning: #9a6700;
+}
+
+.dark {
+  --background: #0e0e0d;
+  --foreground: #f5f5f2;
+  --muted: #1c1c1a;
+  --muted-foreground: #a3a39e;
+  --subtle-foreground: #c4c4bf;
+  --border: #2e2e2b;
+  --border-strong: #45453f;
+  --inverse: #f5f5f2;
+  --inverse-foreground: #111111;
+  --inverse-muted: #44443f;
+  --inverse-surface: #e2e2de;
+  --inverse-border: #cfcfca;
+  --danger: #f97066;
+  --success: #4ade80;
+  --warning: #facc15;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-subtle-foreground: var(--subtle-foreground);
+  --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
+  --color-inverse: var(--inverse);
+  --color-inverse-foreground: var(--inverse-foreground);
+  --color-inverse-muted: var(--inverse-muted);
+  --color-inverse-surface: var(--inverse-surface);
+  --color-inverse-border: var(--inverse-border);
+  --color-danger: var(--danger);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --font-sans: var(--font-plex), system-ui, sans-serif;
+  --font-display: var(--font-oswald), var(--font-plex), sans-serif;
+  --radius-DEFAULT: 4px;
+}
+
+@layer base {
+  * {
+    border-color: var(--border);
+  }
+  html {
+    -webkit-tap-highlight-color: transparent;
+  }
+  body {
+    background: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-sans);
+  }
+  ::selection {
+    background: var(--foreground);
+    color: var(--background);
+  }
+  :focus-visible {
+    outline: 2px solid var(--foreground);
+    outline-offset: 2px;
+  }
+  h1, h2, h3 {
+    font-family: var(--font-display);
+    letter-spacing: 0.01em;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
