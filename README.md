@@ -49,7 +49,9 @@ pnpm db:test     # needs a local Postgres; applies migrations and runs the order
 
 ## Not done yet
 
-- WeSend endpoint/payload in `src/lib/integrations/wesend.ts` is a placeholder until their API docs are confirmed.
-- Admin: product editor (Tiptap, image upload, variants), and the sections marked as placeholders in `features/admin/nav.ts` (tags, inventory, customers, promotions, loyalty, hero, broadcasts, finance, reports, settings).
-- Sentry, Crisp, OpenAI image generation, 3D hero, Playwright e2e, Excel reports.
-- Real copy for help/terms/privacy/contact and delivery fees (placeholders in `[...]`).
+- Admin → Promotions (discount codes / sale events): needs pricing changes inside the `create_order` RPC, planned separately.
+- Storefront: no feedback form writes to `feedback`; return requests and reviews are sent without photos; no customer toggle for `profiles.marketing_opt_out`, and broadcasts carry no unsubscribe line.
+- Loyalty `point_value` is stored but `create_order` still treats 1 point as ₮1.
+- Product options/variants are saved in several writes, not one transaction (an RPC would make it atomic).
+- Sentry, Crisp, OpenAI image generation, 3D hero, Playwright e2e, Excel (.xlsx) reports (CSV export exists).
+- Real copy for help/terms/privacy and delivery fees (placeholders in `[...]`); store phone/email/address come from Admin → Settings.

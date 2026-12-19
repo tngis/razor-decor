@@ -1,8 +1,9 @@
 import Link from "next/link";
 import { Container } from "@/components/ui/misc";
+import type { StoreInfo } from "@/lib/settings";
 import type { Category } from "@/types/domain";
 
-export function SiteFooter({ categories }: { categories: Category[] }) {
+export function SiteFooter({ categories, store }: { categories: Category[]; store: StoreInfo }) {
   return (
     <footer className="mt-auto bg-inverse text-inverse-foreground">
       <Container className="grid gap-8 py-14 sm:grid-cols-2 lg:grid-cols-4">
@@ -29,12 +30,20 @@ export function SiteFooter({ categories }: { categories: Category[] }) {
         </nav>
         <div className="flex flex-col gap-2.5 text-sm">
           <span className="font-semibold">Холбоо барих</span>
-          <Link href="/contact" className="text-inverse-muted hover:text-inverse-foreground">Утас, хаяг, ажлын цаг</Link>
+          {store.phone ? (
+            <a href={`tel:${store.phone.replace(/\s/g, "")}`} className="text-inverse-muted hover:text-inverse-foreground">{store.phone}</a>
+          ) : null}
+          {store.email ? (
+            <a href={`mailto:${store.email}`} className="text-inverse-muted hover:text-inverse-foreground">{store.email}</a>
+          ) : null}
+          {store.address ? <span className="text-inverse-muted">{store.address}</span> : null}
+          {store.hours ? <span className="text-inverse-muted">{store.hours}</span> : null}
+          <Link href="/contact" className="text-inverse-muted hover:text-inverse-foreground">Холбоо барих</Link>
           <span className="text-inverse-muted">Төлбөр: QPay</span>
         </div>
       </Container>
       <Container className="flex flex-wrap justify-between gap-3 border-t border-inverse-border py-6 text-[13px] text-inverse-muted">
-        <span>© {new Date().getFullYear()} Razor Decor</span>
+        <span>© {new Date().getFullYear()} {store.name}</span>
         <span>
           <Link href="/terms" className="hover:text-inverse-foreground">Үйлчилгээний нөхцөл</Link>
           {" · "}

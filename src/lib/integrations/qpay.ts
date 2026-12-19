@@ -10,12 +10,21 @@ import { serverEnv } from "@/lib/env";
 type Token = { accessToken: string; expiresAt: number };
 let token: Token | null = null;
 
+function qpayCredentials() {
+  const { QPAY_CLIENT_ID, QPAY_CLIENT_SECRET, QPAY_INVOICE_CODE } = serverEnv();
+  if (!QPAY_CLIENT_ID || !QPAY_CLIENT_SECRET || !QPAY_INVOICE_CODE) {
+    throw new Error("QPay is not configured: set QPAY_CLIENT_ID, QPAY_CLIENT_SECRET and QPAY_INVOICE_CODE");
+  }
+  return { clientId: QPAY_CLIENT_ID, clientSecret: QPAY_CLIENT_SECRET, invoiceCode: QPAY_INVOICE_CODE };
+}
+
 async function getToken(): Promise<string> {
   if (token && token.expiresAt > Date.now() + 30_000) return token.accessToken;
   const env = serverEnv();
+  const { clientId, clientSecret } = qpayCredentials();
   const res = await fetch(`${env.QPAY_BASE_URL}/v2/auth/token`, {
     method: "POST",
-    headers: { authorization: `Basic ${Buffer.from(`${env.QPAY_CLIENT_ID}:${env.QPAY_CLIENT_SECRET}`).toString("base64")}` },
+    headers: { authorization: `Basic ${Buffer.from(`${clientId}:${clientSecret}`).toString("base64")}` },
     cache: "no-store",
   });
   if (!res.ok) throw new Error(`QPay auth failed: ${res.status}`);
@@ -54,7 +63,7 @@ export function createInvoice(input: {
   return call<QPayInvoice>("/v2/invoice", {
     method: "POST",
     body: JSON.stringify({
-      invoice_code: serverEnv().QPAY_INVOICE_CODE,
+      invoice_code: qpayCredentials().invoiceCode,
       sender_invoice_no: input.senderInvoiceNo,
       invoice_receiver_code: input.receiverCode,
       invoice_description: input.description,

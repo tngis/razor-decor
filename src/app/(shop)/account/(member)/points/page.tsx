@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { requireProfile } from "@/lib/auth";
+import { formatPercent, getLoyaltyInfo } from "@/lib/settings";
 import { formatDate, formatMNT } from "@/lib/format";
 import { createClient } from "@/lib/supabase/server";
 
@@ -15,7 +16,7 @@ const REASON: Record<string, string> = {
 
 export default async function PointsPage() {
   const profile = await requireProfile("/account/points");
-  const supabase = await createClient();
+  const [supabase, loyalty] = await Promise.all([createClient(), getLoyaltyInfo()]);
   const { data: ledger } = await supabase
     .from("loyalty_ledger")
     .select("id, delta, reason, note, created_at")
@@ -33,7 +34,7 @@ export default async function PointsPage() {
       <section className="rounded bg-muted p-5 text-[15px] leading-relaxed">
         <h2 className="mb-2 text-xl font-semibold">Оноо хэрхэн цуглуулах вэ</h2>
         <ul className="list-disc space-y-1 pl-5">
-          <li>Төлөгдсөн захиалгын барааны дүнгийн 1%-ийг оноогоор авна.</li>
+          <li>Төлөгдсөн захиалгын барааны дүнгийн {formatPercent(loyalty.earnRate)}%-ийг оноогоор авна.</li>
           <li>1 оноо = 1₮. Дараагийн захиалгын checkout дээр дүнгээс хасуулна.</li>
           <li>Захиалга цуцлагдвал ашигласан оноо тань буцаж орно.</li>
         </ul>

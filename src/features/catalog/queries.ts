@@ -3,6 +3,8 @@ import { cache } from "react";
 import { isSupabaseConfigured } from "@/lib/env";
 import { createPublicClient } from "@/lib/supabase/public";
 import type { Category, Product, Review } from "@/types/domain";
+import { DEFAULT_HOME_SECTIONS, parseHomeSections, type HomeSection } from "@/features/admin/content/home-sections";
+import type { HeroSlideView } from "@/features/admin/content/hero-slider";
 import { demoCategories, demoProducts } from "./demo-data";
 
 const PRODUCT_SELECT = `
@@ -175,4 +177,56 @@ export async function getProductReviews(productId: string, limit = 10): Promise<
     images: r.images ?? [],
     createdAt: r.created_at,
   }));
+}
+
+/* ------------------------------------------------------------------ */
+/* Home page content (hero slides, block layout)                        */
+/* ------------------------------------------------------------------ */
+
+/** Active, in-window hero slides ordered by position. RLS applies the same window for anon reads. */
+export const getHeroSlides = cache(async (): Promise<HeroSlideView[]> => {
+  if (!isSupabaseConfigured) return [];
+  const { data, error } = await createPublicClient()
+    .from("hero_slides")
+    .select("id, title, subtitle, image_url, cta_label, cta_href, position, starts_at, ends_at")
+    .eq("is_active", true)
+    .order("position")
+    .order("id");
+  if (error) {
+    console.error(error);
+    return [];
+  }
+  const now = Date.now();
+  return data
+    .filter((s) => (!s.starts_at || new Date(s.starts_at).getTime() <= now) && (!s.ends_at || new Date(s.ends_at).getTime() > now))
+    .map((s) => ({
+      id: s.id,
+      title: s.title,
+      subtitle: s.subtitle,
+      imageUrl: s.image_url,
+      ctaLabel: s.cta_label,
+      ctaHref: s.cta_href,
+    }));
+});
+
+/** Home page block layout from settings.home_sections (default layout when unset/invalid). */
+export const getHomeSections = cache(async (): Promise<HomeSection[]> => {
+  if (!isSupabaseConfigured) return DEFAULT_HOME_SECTIONS;
+  const { data } = await createPublicClient().from("settings").select("value").eq("key", "home_sections").maybeSingle();
+  return data ? parseHomeSections(data.value) : DEFAULT_HOME_SECTIONS;
+});
+
+export async function getNewArrivals(limit = 8) {
+  const all = await getAllProducts();
+  return [...all].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, limit);
+}
+
+export async function getBestSellers(limit = 8) {
+  const all = await getAllProducts();
+  return [...all].sort((a, b) => b.soldCount - a.soldCount).slice(0, limit);
+}
+
+export async function getCategoryProducts(categorySlug: string, limit = 8) {
+  const all = await getAllProducts();
+  return all.filter((p) => p.category?.slug === categorySlug).slice(0, limit);
 }

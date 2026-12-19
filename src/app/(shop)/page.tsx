@@ -1,98 +1,141 @@
 import { ArrowRight } from "lucide-react";
 import Link from "next/link";
+import { Fragment } from "react";
 import { Button } from "@/components/ui/button";
 import { Container, PicturePlaceholder } from "@/components/ui/misc";
+import { HOME_BLOCK_META, type HomeSection } from "@/features/admin/content/home-sections";
+import { HeroSlider } from "@/features/admin/content/hero-slider";
 import { ProductGrid } from "@/features/catalog/components/product-card";
-import { getCategories, getFeaturedProducts } from "@/features/catalog/queries";
+import {
+  getBestSellers,
+  getCategories,
+  getCategoryProducts,
+  getFeaturedProducts,
+  getHeroSlides,
+  getHomeSections,
+  getNewArrivals,
+} from "@/features/catalog/queries";
+import { getFlags } from "@/lib/flags";
+import type { Category, Product } from "@/types/domain";
 
 export const revalidate = 300;
 
 export default async function HomePage() {
-  const [categories, featured] = await Promise.all([getCategories(), getFeaturedProducts(8)]);
+  const [categories, slides, sections, flags] = await Promise.all([getCategories(), getHeroSlides(), getHomeSections(), getFlags()]);
+
+  const blocks = await Promise.all(
+    sections
+      .filter((s) => s.enabled)
+      .map(async (s, i) => ({ key: `${s.type}-${s.categoryId ?? ""}-${i}`, node: await renderBlock(s, categories, flags.cnc_orders) })),
+  );
 
   return (
     <>
-      <section className="bg-inverse text-inverse-foreground">
-        <Container className="grid items-center gap-10 py-12 md:grid-cols-2 md:py-16">
-          <div className="flex flex-col gap-5">
-            <h1 className="text-[40px] font-bold leading-[1.08] sm:text-[52px] lg:text-[61px]">
-              Төмөр урлал таны гэр, машинд
-            </h1>
-            <p className="max-w-[480px] text-lg leading-relaxed text-inverse-muted">
-              Өнгө, материал, хэмжээгээ сонгоод захиалаарай. Үйлдвэрээс шууд таны гарт.
-            </p>
-            <div className="flex flex-wrap gap-3">
-              <Button variant="inverse" size="lg" asChild>
-                <Link href="/products">Бүтээгдэхүүн үзэх</Link>
-              </Button>
-              <Button variant="inverse-outline" size="lg" asChild>
-                <Link href="/cnc">CNC зүсвэр захиалах</Link>
-              </Button>
-            </div>
-          </div>
-          <PicturePlaceholder dark label="Онцлох бүтээгдэхүүний зураг" className="aspect-[4/3] w-full" />
-        </Container>
-      </section>
-
-      <Container className="pt-14 md:pt-16">
-        <h2 className="mb-6 text-[28px] font-semibold md:text-[33px]">Ангилал</h2>
-        <div className="grid gap-5 sm:grid-cols-3">
-          {categories.map((c) => (
-            <Link key={c.slug} href={`/category/${c.slug}`} className="group flex flex-col gap-3.5">
-              {c.imageUrl ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={c.imageUrl} alt="" className="aspect-[3/2] w-full rounded object-cover" />
-              ) : (
-                <PicturePlaceholder label="Ангиллын зураг" className="aspect-[3/2] w-full group-hover:bg-border" />
-              )}
-              <span className="flex items-center justify-between text-lg font-semibold">
-                {c.name} <ArrowRight className="size-5" aria-hidden />
-              </span>
-            </Link>
-          ))}
-        </div>
-      </Container>
-
-      <Container className="pt-14 md:pt-16">
-        <div className="mb-6 flex items-baseline justify-between gap-4">
-          <h2 className="text-[28px] font-semibold md:text-[33px]">Онцлох бүтээгдэхүүн</h2>
-          <Link href="/products" className="text-[15px] font-semibold underline underline-offset-4">
-            Бүгдийг үзэх
-          </Link>
-        </div>
-        <ProductGrid products={featured} />
-      </Container>
-
-      <section className="mt-16 bg-inverse text-inverse-foreground md:mt-20">
-        <Container className="grid md:grid-cols-2">
-          <PicturePlaceholder dark label="Үйлдвэрийн зураг: гагнуур, зүсэлт" className="-mx-4 min-h-[280px] rounded-none sm:-mx-8 md:mx-0 md:min-h-[420px]" />
-          <div className="flex flex-col justify-center gap-4 py-12 md:pl-14">
-            <h2 className="text-[34px] font-semibold leading-tight md:text-[44px]">Үйлдвэрээс шууд таны гарт</h2>
-            <p className="max-w-[460px] text-[17px] leading-relaxed text-inverse-muted">
-              Дизайнаас эцсийн бүтээгдэхүүн хүртэл бид өөрсдөө хийнэ. Бүтээгдэхүүн бүр өнгө, материал, хэмжээний сонголттой.
-            </p>
-            <p className="mt-3 border-t border-inverse-border pt-5 text-[15px] text-inverse-muted">
-              Худалдан авалт бүрт <strong className="text-inverse-foreground">1% оноо</strong> цуглуулж, дараагийн
-              захиалгадаа хасуулна.
-            </p>
-          </div>
-        </Container>
-      </section>
-
-      <Container className="py-14 md:py-16">
-        <div className="flex flex-wrap items-center justify-between gap-6 rounded bg-muted p-8 md:p-12">
-          <div className="max-w-xl">
-            <h2 className="text-[28px] font-semibold md:text-[33px]">Өөрийн зургаар CNC зүсвэр хийлгэх</h2>
-            <p className="mt-2.5 leading-relaxed text-subtle-foreground">
-              Файл эсвэл гар зургаа илгээгээд 1 ажлын өдөрт үнийн санал аваарай. Хашаа, хаалга зэрэг бөөний захиалгыг ч
-              хүлээн авна.
-            </p>
-          </div>
-          <Button size="lg" asChild>
-            <Link href="/cnc">Үнийн санал авах</Link>
-          </Button>
-        </div>
-      </Container>
+      <HeroSlider slides={slides} />
+      {blocks.map((b) => <Fragment key={b.key}>{b.node}</Fragment>)}
+      <div className="pb-14 md:pb-16" />
     </>
+  );
+}
+
+async function renderBlock(s: HomeSection, categories: Category[], cncEnabled: boolean): Promise<React.ReactNode> {
+  const meta = HOME_BLOCK_META[s.type];
+  const title = s.title || meta.defaultTitle;
+  const limit = s.limit ?? meta.defaultLimit ?? 8;
+  switch (s.type) {
+    case "categories":
+      return categories.length ? <CategoriesBlock title={title} categories={categories} /> : null;
+    case "featured":
+      return <ProductsBlock title={title} products={await getFeaturedProducts(limit)} href="/products" />;
+    case "new_arrivals":
+      return <ProductsBlock title={title} products={await getNewArrivals(limit)} href="/products" />;
+    case "best_sellers":
+      return <ProductsBlock title={title} products={await getBestSellers(limit)} href="/products" />;
+    case "category_products": {
+      const cat = categories.find((c) => c.id === s.categoryId);
+      if (!cat) return null;
+      return <ProductsBlock title={s.title || cat.name} products={await getCategoryProducts(cat.slug, limit)} href={`/category/${cat.slug}`} />;
+    }
+    case "factory_banner":
+      return <FactoryBanner title={title} />;
+    case "cnc_promo":
+      return cncEnabled ? <CncPromo title={title} /> : null;
+  }
+}
+
+function CategoriesBlock({ title, categories }: { title: string; categories: Category[] }) {
+  return (
+    <Container className="pt-14 md:pt-16">
+      <h2 className="mb-6 text-[28px] font-semibold md:text-[33px]">{title}</h2>
+      <div className="grid gap-5 sm:grid-cols-3">
+        {categories.map((c) => (
+          <Link key={c.slug} href={`/category/${c.slug}`} className="group flex flex-col gap-3.5">
+            {c.imageUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={c.imageUrl} alt="" className="aspect-[3/2] w-full rounded object-cover" />
+            ) : (
+              <PicturePlaceholder label="Ангиллын зураг" className="aspect-[3/2] w-full group-hover:bg-border" />
+            )}
+            <span className="flex items-center justify-between text-lg font-semibold">
+              {c.name} <ArrowRight className="size-5" aria-hidden />
+            </span>
+          </Link>
+        ))}
+      </div>
+    </Container>
+  );
+}
+
+function ProductsBlock({ title, products, href }: { title: string; products: Product[]; href: string }) {
+  if (!products.length) return null;
+  return (
+    <Container className="pt-14 md:pt-16">
+      <div className="mb-6 flex items-baseline justify-between gap-4">
+        <h2 className="text-[28px] font-semibold md:text-[33px]">{title}</h2>
+        <Link href={href} className="text-[15px] font-semibold underline underline-offset-4">
+          Бүгдийг үзэх
+        </Link>
+      </div>
+      <ProductGrid products={products} />
+    </Container>
+  );
+}
+
+function FactoryBanner({ title }: { title: string }) {
+  return (
+    <section className="mt-16 bg-inverse text-inverse-foreground md:mt-20">
+      <Container className="grid md:grid-cols-2">
+        <PicturePlaceholder dark label="Үйлдвэрийн зураг: гагнуур, зүсэлт" className="-mx-4 min-h-[280px] rounded-none sm:-mx-8 md:mx-0 md:min-h-[420px]" />
+        <div className="flex flex-col justify-center gap-4 py-12 md:pl-14">
+          <h2 className="text-[34px] font-semibold leading-tight md:text-[44px]">{title}</h2>
+          <p className="max-w-[460px] text-[17px] leading-relaxed text-inverse-muted">
+            Дизайнаас эцсийн бүтээгдэхүүн хүртэл бид өөрсдөө хийнэ. Бүтээгдэхүүн бүр өнгө, материал, хэмжээний сонголттой.
+          </p>
+          <p className="mt-3 border-t border-inverse-border pt-5 text-[15px] text-inverse-muted">
+            Худалдан авалт бүрт <strong className="text-inverse-foreground">1% оноо</strong> цуглуулж, дараагийн
+            захиалгадаа хасуулна.
+          </p>
+        </div>
+      </Container>
+    </section>
+  );
+}
+
+function CncPromo({ title }: { title: string }) {
+  return (
+    <Container className="pt-14 md:pt-16">
+      <div className="flex flex-wrap items-center justify-between gap-6 rounded bg-muted p-8 md:p-12">
+        <div className="max-w-xl">
+          <h2 className="text-[28px] font-semibold md:text-[33px]">{title}</h2>
+          <p className="mt-2.5 leading-relaxed text-subtle-foreground">
+            Файл эсвэл гар зургаа илгээгээд 1 ажлын өдөрт үнийн санал аваарай. Хашаа, хаалга зэрэг бөөний захиалгыг ч
+            хүлээн авна.
+          </p>
+        </div>
+        <Button size="lg" asChild>
+          <Link href="/cnc">Үнийн санал авах</Link>
+        </Button>
+      </div>
+    </Container>
   );
 }

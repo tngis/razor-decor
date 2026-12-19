@@ -8,9 +8,11 @@ import { normalizePhone } from "@/lib/phone";
  * POST {WESEND_API_URL}/sms with `Authorization: Bearer <key>` and `{ to, text }`.
  * `to` is the 8-digit Mongolian number. WeSend has no sender field for SMS.
  *
- * Keys: WESEND_API_KEY (live, `ws_live_…`) wins. Outside production, WESEND_TEST_API_KEY
- * (`ws_test_…`) is used when no live key is set: WeSend runs the same checks and returns
- * the same answers but delivers nothing and charges nothing (`sandbox: true`).
+ * Keys: WESEND_API_KEY (live, `ws_live_…`) wins; WESEND_TEST_API_KEY (`ws_test_…`) is used
+ * when no live key is set, in any environment. A sandbox key runs the same checks and returns
+ * the same answers but delivers nothing and charges nothing (`sandbox: true`), so in sandbox
+ * the message text (OTP included) is written to the server log: that is the only way to read it.
+ * Remove WESEND_TEST_API_KEY once a live key is in place.
  * Without any key (local dev) messages are logged instead of sent.
  */
 const DEFAULT_API_URL = "https://api.wesend.mn/v1";
@@ -40,9 +42,7 @@ export class WesendError extends Error {
 export async function sendSms(to: string, text: string): Promise<WesendSmsResponse | null> {
   const env = serverEnv();
   const phone = normalizePhone(to);
-  const apiKey =
-    env.WESEND_API_KEY ||
-    (process.env.NODE_ENV !== "production" ? env.WESEND_TEST_API_KEY : undefined);
+  const apiKey = env.WESEND_API_KEY || env.WESEND_TEST_API_KEY;
 
   if (!apiKey) {
     if (process.env.NODE_ENV === "production") throw new Error("WeSend is not configured");
@@ -70,6 +70,8 @@ export async function sendSms(to: string, text: string): Promise<WesendSmsRespon
     );
   }
 
-  if (body?.sandbox) console.info(`[sms:sandbox] to=${phone} id=${body.id} status=${body.status}`);
+  if (body?.sandbox) {
+    console.info(`[sms:sandbox] to=${phone} id=${body.id} status=${body.status} text=${text}`);
+  }
   return body;
 }
