@@ -3,24 +3,73 @@ import { serverEnv } from "@/lib/env";
 import { normalizePhone } from "@/lib/phone";
 
 /**
- * WeSend SMS gateway adapter. The request shape follows WeSend's HTTP API as
- * configured via WESEND_API_URL / WESEND_API_KEY / WESEND_SENDER.
- * TODO(wesend): confirm the exact endpoint, auth header and body with WeSend's docs.
- * Without credentials (local dev) messages are logged instead of sent.
+ * WeSend SMS gateway adapter (https://dev.wesend.mn/docs/en/sms).
+ *
+ * POST {WESEND_API_URL}/sms with `Authorization: Bearer <key>` and `{ to, text }`.
+ * `to` is the 8-digit Mongolian number. WeSend has no sender field for SMS.
+ *
+ * Keys: WESEND_API_KEY (live, `ws_live_…`) wins. Outside production, WESEND_TEST_API_KEY
+ * (`ws_test_…`) is used when no live key is set: WeSend runs the same checks and returns
+ * the same answers but delivers nothing and charges nothing (`sandbox: true`).
+ * Without any key (local dev) messages are logged instead of sent.
  */
-export async function sendSms(to: string, text: string): Promise<void> {
+const DEFAULT_API_URL = "https://api.wesend.mn/v1";
+
+type WesendSmsResponse = {
+  id: string;
+  status: string;
+  parts: number;
+  credits: number;
+  sandbox: boolean;
+  balance?: number;
+};
+
+type WesendErrorBody = { error?: { code?: string; message?: string; request_id?: string } };
+
+export class WesendError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string | undefined,
+    message: string,
+  ) {
+    super(message);
+    this.name = "WesendError";
+  }
+}
+
+export async function sendSms(to: string, text: string): Promise<WesendSmsResponse | null> {
   const env = serverEnv();
   const phone = normalizePhone(to);
-  if (!env.WESEND_API_URL || !env.WESEND_API_KEY) {
+  const apiKey =
+    env.WESEND_API_KEY ||
+    (process.env.NODE_ENV !== "production" ? env.WESEND_TEST_API_KEY : undefined);
+
+  if (!apiKey) {
     if (process.env.NODE_ENV === "production") throw new Error("WeSend is not configured");
     console.info(`[sms:dev] to=${phone} text=${text}`);
-    return;
+    return null;
   }
-  const res = await fetch(env.WESEND_API_URL, {
+
+  const baseUrl = (env.WESEND_API_URL || DEFAULT_API_URL).replace(/\/+$/, "");
+  const res = await fetch(`${baseUrl}/sms`, {
     method: "POST",
-    headers: { "content-type": "application/json", authorization: `Bearer ${env.WESEND_API_KEY}` },
-    body: JSON.stringify({ to: phone, from: env.WESEND_SENDER, text }),
+    headers: { "content-type": "application/json", authorization: `Bearer ${apiKey}` },
+    body: JSON.stringify({ to: phone, text }),
     cache: "no-store",
   });
-  if (!res.ok) throw new Error(`WeSend send failed: ${res.status}`);
+
+  const body = (await res.json().catch(() => null)) as (WesendSmsResponse & WesendErrorBody) | null;
+  if (!res.ok) {
+    const code = body?.error?.code;
+    const reqId = res.headers.get("x-request-id") ?? body?.error?.request_id;
+    throw new WesendError(
+      res.status,
+      code,
+      `WeSend send failed: ${res.status} ${code ?? ""} ${body?.error?.message ?? ""}`.trim() +
+        (reqId ? ` (request ${reqId})` : ""),
+    );
+  }
+
+  if (body?.sandbox) console.info(`[sms:sandbox] to=${phone} id=${body.id} status=${body.status}`);
+  return body;
 }

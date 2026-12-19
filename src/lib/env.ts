@@ -32,6 +32,7 @@ const serverSchema = z.object({
   STORE_INBOX_EMAIL: z.string().optional(),
   WESEND_API_URL: z.string().url().optional(),
   WESEND_API_KEY: z.string().optional(),
+  WESEND_TEST_API_KEY: z.string().optional(),
   WESEND_SENDER: z.string().optional(),
   TELEGRAM_BOT_TOKEN: z.string().optional(),
   TELEGRAM_ADMIN_CHAT_ID: z.string().optional(),
