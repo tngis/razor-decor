@@ -1,12 +1,26 @@
 import { z } from "zod";
 import { phoneSchema } from "@/lib/phone";
+import { LOGO_PRESET_IDS, LOGO_REQUEST_MAX } from "@/features/plate/logo-presets";
 
-export const plateCustomizationSchema = z.object({
-  mainText: z.string().trim().min(1).max(14),
-  subText: z.string().trim().max(32).optional(),
-  logoPath: z.string().max(300).optional(),
-  logoLayout: z.enum(["left", "top", "none"]).optional(),
-});
+export const plateCustomizationSchema = z
+  .object({
+    mainText: z.string().trim().min(1).max(14),
+    subText: z.string().trim().max(32).optional(),
+    logoKind: z.enum(["preset", "upload", "text"]).optional(),
+    logoPreset: z.enum(LOGO_PRESET_IDS).optional(),
+    logoPath: z.string().max(300).optional(),
+    logoRequest: z.string().trim().max(LOGO_REQUEST_MAX).optional(),
+    logoLayout: z.enum(["left", "top", "none"]).optional(),
+  })
+  // The kind must come with its value, so an order never says "logo" without saying which.
+  .refine(
+    (c) =>
+      !c.logoKind ||
+      (c.logoKind === "preset" && !!c.logoPreset) ||
+      (c.logoKind === "upload" && !!c.logoPath) ||
+      (c.logoKind === "text" && !!c.logoRequest),
+    { message: "Логоны мэдээлэл дутуу байна" },
+  );
 
 export const shipAddressSchema = z.object({
   city: z.string().trim().min(1, "Хот / аймгаа сонгоно уу").max(60),

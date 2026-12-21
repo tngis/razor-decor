@@ -1,6 +1,7 @@
 "use client";
 
 import { Trash2 } from "lucide-react";
+import { logoSummary } from "@/features/plate/logo-presets";
 import Link from "next/link";
 import { toast } from "sonner";
 import { PicturePlaceholder } from "@/components/ui/misc";
@@ -103,7 +104,7 @@ export function CartLines({ compact }: { compact?: boolean }) {
               {i.customization ? (
                 <span className="text-sm text-muted-foreground">
                   “{i.customization.mainText}”{i.customization.subText ? ` · ${i.customization.subText}` : ""}
-                  {i.customization.logoPath ? " · логотой" : ""}
+                  {logoSummary(i.customization) ? ` · ${logoSummary(i.customization)}` : ""}
                 </span>
               ) : null}
               {i.leadDays ? <span className="text-[13px] text-muted-foreground">Захиалгаар хийгдэнэ: {i.leadDays} хоног</span> : null}

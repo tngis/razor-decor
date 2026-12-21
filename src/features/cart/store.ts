@@ -89,7 +89,7 @@ export type PendingOrder = {
 export function lineKey(variantId: string, customization?: PlateCustomization) {
   if (!customization) return variantId;
   const c = customization;
-  return `${variantId}|${c.mainText}|${c.subText ?? ""}|${c.logoPath ?? ""}|${c.logoLayout ?? ""}`;
+  return [variantId, c.mainText, c.subText, c.logoKind, c.logoPreset, c.logoPath, c.logoRequest, c.logoLayout].map((v) => v ?? "").join("|");
 }
 
 export const useCart = create<CartState>()(

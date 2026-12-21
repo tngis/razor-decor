@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { logoSummary } from "@/features/plate/logo-presets";
 import { notFound } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Badge, PicturePlaceholder } from "@/components/ui/misc";
@@ -11,7 +12,9 @@ import { ORDER_STATUS_LABEL, ORDER_STATUS_TONE } from "@/features/orders/status"
 import { requireRole } from "@/lib/auth";
 import { formatDeliveryDay } from "@/lib/delivery";
 import { formatDateTime, formatMNT } from "@/lib/format";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
+import { PlateLogoAsset } from "@/features/admin/orders/plate-logo-asset";
 import { cn } from "@/lib/utils";
 
 export async function generateMetadata({ params }: PageProps<"/admin/orders/[id]">) {
@@ -30,6 +33,22 @@ export default async function AdminOrderPage({ params }: PageProps<"/admin/order
     getDeliveryConfig(),
   ]);
   if (!order) notFound();
+
+  // Customer-uploaded logo pictures live in the private bucket: hand staff short-lived links.
+  const logoFiles = new Map<string, { view: string | null; download: string | null }>();
+  await Promise.all(
+    order.items
+      .filter((i) => i.customization?.logoPath)
+      .map(async (i) => {
+        const bucket = createAdminClient().storage.from("customer-uploads");
+        const path = i.customization!.logoPath!;
+        const [view, dl] = await Promise.all([
+          bucket.createSignedUrl(path, 3600),
+          bucket.createSignedUrl(path, 3600, { download: `${order.number}-logo.${path.split(".").pop() ?? "png"}` }),
+        ]);
+        logoFiles.set(i.id, { view: view.data?.signedUrl ?? null, download: dl.data?.signedUrl ?? null });
+      }),
+  );
 
   const a = order.shippingAddress;
   const pickup = order.deliveryMethod === "pickup" || !!a.pickup;
@@ -94,8 +113,16 @@ export default async function AdminOrderPage({ params }: PageProps<"/admin/order
                     {i.customization ? (
                       <span className="text-muted-foreground">
                         Бичвэр: “{i.customization.mainText}”{i.customization.subText ? ` · ${i.customization.subText}` : ""}
-                        {i.customization.logoPath ? " · логотой" : ""}
+                        {logoSummary(i.customization) ? ` · ${logoSummary(i.customization)}` : ""}
                       </span>
+                    ) : null}
+                    {i.customization ? (
+                      <PlateLogoAsset
+                        customization={i.customization}
+                        orderNumber={order.number}
+                        fileUrl={logoFiles.get(i.id)?.view}
+                        downloadUrl={logoFiles.get(i.id)?.download}
+                      />
                     ) : null}
                     <span className="text-muted-foreground">
                       {formatMNT(i.unitPrice)} × {i.quantity}

@@ -1,8 +1,16 @@
 "use client";
 
 import { Saira_Stencil_One } from "next/font/google";
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { Sparkles } from "lucide-react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
+import { LogoPresetIcon } from "./logo-icons";
+
+/** What sits in the logo spot: an uploaded image, a ready-made icon, or a stand-in for one described in words. */
+export type PlateLogo =
+  | { type: "image"; url: string }
+  | { type: "preset"; id: string }
+  | { type: "text" };
 
 /** The cut-out digits on the real plate are a bold stencil face. */
 const stencil = Saira_Stencil_One({
@@ -51,7 +59,7 @@ export function plateAspect(size: string | undefined): number {
 export const MAIN_PLACEHOLDER = "99112233";
 
 /** Frame width and side padding, in % of the plate's width. */
-const FRAME = 0.9;
+const FRAME = 1.5;
 const PAD_X = 4.5;
 /** Average advance of a Saira Stencil glyph, in em (measured: digits ~0.63). */
 const GLYPH_WIDTH = 0.63;
@@ -169,7 +177,7 @@ function useShrinkToFit(
       if (!box || !row) return;
       el.style.setProperty("--shrink", "1");
       const cs = getComputedStyle(box);
-      const logo = row.querySelector("img");
+      const logo = row.querySelector("[data-plate-logo]");
       const logoW = logo
         ? logo.getBoundingClientRect().width +
           parseFloat(getComputedStyle(row).columnGap || "0")
@@ -205,7 +213,7 @@ export function PlatePreview({
   aspect = 10 / 3,
   mainText,
   subText,
-  logoUrl,
+  logo,
   layout = "top",
   className,
 }: {
@@ -213,7 +221,7 @@ export function PlatePreview({
   aspect?: number;
   mainText: string;
   subText?: string;
-  logoUrl?: string | null;
+  logo?: PlateLogo | null;
   /** «top»: logo in the top line before the text; «left»: logo beside the number. */
   layout?: "left" | "top";
   className?: string;
@@ -226,8 +234,9 @@ export function PlatePreview({
   const main = mainText.trim();
   const shown = main || MAIN_PLACEHOLDER;
   const sub = subText?.trim() ?? "";
-  const topLogo = logoUrl && layout === "top";
-  const sideLogo = logoUrl && layout === "left";
+  const topLogo = !!logo && layout === "top";
+  const sideLogo = !!logo && layout === "left";
+  const gradId = `holo${useId().replace(/[^a-zA-Z0-9]/g, "")}`;
   const hasTop = Boolean(sub || topLogo);
 
   // Everything in cqw (1% of the plate's width). The number takes whatever the
@@ -242,7 +251,13 @@ export function PlatePreview({
   const byWidth =
     (innerW * (sideLogo ? 0.78 : 1)) / (shown.length * GLYPH_WIDTH);
   const fit = Math.max(4, Math.min(byHeight, byWidth));
-  useShrinkToFit(numberRef, [shown, fit, logoUrl, layout]);
+  useShrinkToFit(numberRef, [
+    shown,
+    fit,
+    logo?.type,
+    logo && "id" in logo ? logo.id : null,
+    layout,
+  ]);
 
   const holoText: React.CSSProperties = {
     backgroundImage: HOLO,
@@ -263,26 +278,37 @@ export function PlatePreview({
       <div
         ref={stage}
         className="w-full max-w-[560px]"
-        style={{ perspective: "900px" }}
+        style={{ perspective: "900px", containerType: "inline-size" }}
       >
+        {/* Shared holographic gradient for line-icon logos. Hidden but rendered: a display:none <svg> would drop its gradient. */}
+        <svg width="0" height="0" className="absolute" aria-hidden>
+          <defs>
+            <linearGradient id={gradId} x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0" stopColor="#7cf0a6" />
+              <stop offset="0.5" stopColor="#3cc9de" />
+              <stop offset="1" stopColor="#8f86ff" />
+            </linearGradient>
+          </defs>
+        </svg>
         <div
-          className="relative rounded-[1.4cqw] shadow-[0_14px_30px_rgba(0,0,0,0.28)] will-change-transform"
+          className="relative rounded-[1.4cqw] shadow-[0_0_0_0.15cqw_rgba(0,0,0,0.8),0_14px_30px_rgba(0,0,0,0.28)] will-change-transform"
           style={{
-            containerType: "inline-size",
             aspectRatio: aspect,
             padding: `${FRAME}cqw`,
             transform: "rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg))",
             transformStyle: "preserve-3d",
             // Braided edging of the real frame.
             background: face.light
-              ? "repeating-linear-gradient(135deg,#cfcfca 0 1.5px,#e6e6e2 1.5px 3px)"
-              : "repeating-linear-gradient(135deg,#050505 0 1.5px,#2a2a28 1.5px 3px)",
+              ? "linear-gradient(180deg,rgba(255,255,255,0.5),rgba(0,0,0,0.12)), repeating-linear-gradient(135deg,#b9b9b4 0 0.3cqw,#e2e2de 0.3cqw 0.6cqw)"
+              : // Lit from above: the braid catches light at the top edge and falls off below,
+                // so it reads as a raised rim against the black face, not as more black.
+                "linear-gradient(180deg,rgba(255,255,255,0.10),rgba(255,255,255,0.02) 55%,rgba(0,0,0,0.2)), repeating-linear-gradient(135deg,#0a0a0a 0 0.3cqw,#333331 0.3cqw 0.6cqw)",
           }}
           role="img"
           aria-label={`Хавтангийн preview: ${main || "бичвэргүй"}${sub ? `, ${sub}` : ""}`}
         >
           <div
-            className="relative flex h-full w-full items-center justify-center overflow-hidden rounded-[0.9cqw]"
+            className="relative flex h-full w-full items-center justify-center overflow-hidden rounded-[0.9cqw] shadow-[inset_0_0_0_0.15cqw_rgba(0,0,0,0.9),inset_0_0.3cqw_1cqw_rgba(0,0,0,0.55)]"
             data-plate-face
             style={{ background: face.bg, paddingInline: `${PAD_X}cqw` }}
           >
@@ -300,13 +326,11 @@ export function PlatePreview({
                     height: `${topRow}cqw`,
                   }}
                 >
-                  {topLogo ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img
-                      src={logoUrl}
-                      alt=""
-                      className="w-auto shrink-0 object-contain"
-                      style={{ height: `${topFont * 1.15}cqw` }}
+                  {topLogo && logo ? (
+                    <LogoMark
+                      logo={logo}
+                      size={topFont * 1.15}
+                      gradId={gradId}
                     />
                   ) : null}
                   {sub ? (
@@ -325,14 +349,8 @@ export function PlatePreview({
               ) : null}
 
               <div className="flex min-w-0 items-center gap-[2cqw]">
-                {sideLogo ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
-                    src={logoUrl}
-                    alt=""
-                    className="w-auto shrink-0 object-contain"
-                    style={{ height: `${fit * 0.8}cqw` }}
-                  />
+                {sideLogo && logo ? (
+                  <LogoMark logo={logo} size={fit * 0.8} gradId={gradId} />
                 ) : null}
                 <span
                   className={cn(
@@ -366,5 +384,77 @@ export function PlatePreview({
         </div>
       </div>
     </div>
+  );
+}
+
+/** The logo at a given height (in cqw). */
+function LogoMark({
+  logo,
+  size,
+  gradId,
+}: {
+  logo: PlateLogo;
+  size: number;
+  gradId: string;
+}) {
+  const style = { height: `${size}cqw` };
+  if (logo.type === "image")
+    return (
+      <ImageLogo key={logo.url} url={logo.url} size={size} gradId={gradId} />
+    );
+  if (logo.type === "preset") {
+    return (
+      <span
+        data-plate-logo
+        className="flex shrink-0"
+        style={{ ...style, width: style.height }}
+      >
+        <LogoPresetIcon
+          id={logo.id}
+          stroke={`url(#${gradId})`}
+          className="size-full"
+        />
+      </span>
+    );
+  }
+  // Described in words: a dashed stand-in, so the layout is right while the logo itself is still to be made.
+  return (
+    <span
+      data-plate-logo
+      className="flex shrink-0 items-center justify-center rounded-[18%] border border-dashed border-white/45"
+      style={{ ...style, width: style.height }}
+    >
+      <Sparkles className="size-[60%]" stroke={`url(#${gradId})`} aria-hidden />
+    </span>
+  );
+}
+
+/**
+ * Any picture can be uploaded (staff redraw it as SVG), so it may be a wide
+ * photo, or a HEIC this browser cannot show: cap the width, and fall back to
+ * the stand-in when it does not load.
+ */
+function ImageLogo({
+  url,
+  size,
+  gradId,
+}: {
+  url: string;
+  size: number;
+  gradId: string;
+}) {
+  const [failed, setFailed] = useState(false);
+  if (failed)
+    return <LogoMark logo={{ type: "text" }} size={size} gradId={gradId} />;
+  return (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img
+      data-plate-logo
+      src={url}
+      alt=""
+      onError={() => setFailed(true)}
+      className="w-auto shrink-0 rounded-[8%] object-contain"
+      style={{ height: `${size}cqw`, maxWidth: `${size * 2}cqw` }}
+    />
   );
 }

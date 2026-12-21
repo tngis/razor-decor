@@ -1,4 +1,5 @@
 import { Badge, PicturePlaceholder } from "@/components/ui/misc";
+import { logoSummary } from "@/features/plate/logo-presets";
 import { formatAddress } from "@/features/checkout/address";
 import { formatDeliveryDay } from "@/lib/delivery";
 import { formatDateTime, formatMNT } from "@/lib/format";
@@ -75,7 +76,7 @@ export function OrderDetail({ order, actions }: { order: OrderView; actions?: Re
                   {i.customization ? (
                     <span className="text-muted-foreground">
                       “{i.customization.mainText}”{i.customization.subText ? ` · ${i.customization.subText}` : ""}
-                      {i.customization.logoPath ? " · логотой" : ""}
+                      {logoSummary(i.customization) ? ` · ${logoSummary(i.customization)}` : ""}
                     </span>
                   ) : null}
                   <span className="text-muted-foreground">

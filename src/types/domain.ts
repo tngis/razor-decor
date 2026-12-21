@@ -89,6 +89,11 @@ export type CncStatus =
 export type PlateCustomization = {
   mainText: string;
   subText?: string;
+  /** How the logo was given: a ready-made icon, an uploaded file, or described in words. */
+  logoKind?: "preset" | "upload" | "text";
+  logoPreset?: string;
   logoPath?: string;
+  /** «text»: what the customer wants, e.g. "instagram logo"; staff prepare it. */
+  logoRequest?: string;
   logoLayout?: "left" | "top" | "none";
 };
