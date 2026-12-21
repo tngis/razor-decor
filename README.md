@@ -29,6 +29,17 @@ Without Supabase env the storefront (home, listing, search, product pages, plate
 - Unpaid orders are cancelled by pg_cron (`release_expired_reservations`), which releases stock and refunds redeemed points. The client cart is kept until payment succeeds.
 - Guests verify their phone by OTP (`/api/otp/*`, signed short-lived token). Their order pages use an HMAC access token in the URL. When they later sign up with the same phone, `handle_new_user` links their past orders and CNC requests.
 
+## Delivery zones and order handling
+
+- Addresses are аймаг/хот → сум/дүүрэг → хороо (`src/lib/geo/mn-locations.json`, HDX CC BY-IGO). There is no map.
+- `settings.shipping` holds the zones (`{zones:[{code,name,fee,deliverable,remote,areas}], pickup}`). An area is a district p-code (`MN1107`) or a хороо (`MN1107:12`). A хороо rule beats a district rule. Addresses outside Улаанбаатар fall into the `remote` zone, where checkout asks for «Унаа явах газар». `src/lib/geo/zone.ts` resolves the zone. `/api/orders` passes the fee to `create_order`.
+- `settings.deliveryBlackout` (`{days:[]}`) lists days without delivery. Customers pick a day from tomorrow (plus the cart's longest `lead_time_days`) to +14 days. `create_order` checks the day again and also checks `expected_total` (`TOTAL_CHANGED`) and `request_id` (idempotent retries).
+- Admin: `/admin/orders` has status tabs, «Бэлдэх захиалга» (paid) with delivery-day chips, search, date presets, sorting, 50 per page and a «Бэлдсэн» checkbox (paid ⇄ processing). The detail page has per-transition buttons, «Хүргэлтээс буцаасан» (shipped → processing), manual «Төлсөн», an internal note and `/invoice` for printing. The zone editor and the blackout calendar are in `/admin/settings`.
+- «Шууд захиалах» is a separate `buyNow` line in the cart store: it never enters the cart, and while it is set checkout orders only that line. The cart's own «Захиалах» clears it.
+- Coming back from the pay page and pressing again with identical contents reuses the pending order (same `requestId`); any change creates a new one. `/api/orders` allows 10 orders per 10 minutes per IP, 99 per line.
+- Cancelling a paid order restocks, refunds used points and takes back earned points (never below 0). Paying moves a delivery day that is no longer in the future to tomorrow.
+- Only shipped, delivered and paid-order cancellations send an SMS. Preparing, un-preparing and returning from delivery stay silent.
+
 ## Layout
 
 ```

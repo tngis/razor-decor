@@ -34,7 +34,7 @@ export default async function AccountPage() {
   const [details, overview, orders, flags] = await Promise.all([
     getMyProfileDetails(),
     getAccountOverview(profile.id),
-    getMyOrders(undefined, 3),
+    getMyOrders("all", 3),
     getAccountFlags(),
   ]);
   const completion = details ? profileCompletion(details) : null;

@@ -36,12 +36,12 @@ function useParamUpdater() {
 export function SortSelect() {
   const { params, update } = useParamUpdater();
   return (
-    <label className="flex items-center gap-2 text-sm">
+    <label className="flex min-w-0 items-center gap-2 text-sm">
       <span className="hidden text-muted-foreground sm:inline">Эрэмбэлэх</span>
       <select
         value={params.get("sort") ?? "new"}
         onChange={(e) => update((p) => p.set("sort", e.target.value))}
-        className="h-11 rounded border border-border-strong bg-background px-3 text-sm"
+        className="h-11 w-full min-w-0 rounded border border-border-strong bg-background px-3 text-sm sm:w-auto"
         aria-label="Эрэмбэлэх"
       >
         {Object.entries(SORT_LABELS).map(([k, v]) => (
@@ -160,7 +160,7 @@ export function FilterSheet({ facets, count }: { facets: Facets; count: number }
   return (
     <Sheet>
       <SheetTrigger asChild>
-        <Button variant="outline" className="lg:hidden">
+        <Button variant="outline" className="w-full sm:w-auto lg:hidden">
           <SlidersHorizontal /> Шүүлтүүр
         </Button>
       </SheetTrigger>

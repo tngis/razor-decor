@@ -1,19 +1,18 @@
 import "server-only";
+import { normalizeBlackout } from "@/lib/delivery";
 import { isSupabaseConfigured } from "@/lib/env";
+import { DEFAULT_SHIPPING, parseShipping, type ShippingSettings } from "@/lib/geo/zone";
 import { createPublicClient } from "@/lib/supabase/public";
 import { createClient } from "@/lib/supabase/server";
-import type { DeliveryMethod } from "@/types/domain";
 
-const DEMO_METHODS: DeliveryMethod[] = [
-  { code: "ub_standard", label: "Улаанбаатар хот дотор", fee: 5000, eta: "1–2 хоног" },
-  { code: "pickup", label: "Үйлдвэрээс очиж авах", fee: 0, eta: "Бэлэн болмогц" },
-  { code: "countryside", label: "Орон нутаг (унаанд тавих)", fee: 10000, eta: "2–4 хоног" },
-];
+export type DeliveryConfig = { shipping: ShippingSettings; blackout: string[] };
 
-export async function getDeliveryMethods(): Promise<DeliveryMethod[]> {
-  if (!isSupabaseConfigured) return DEMO_METHODS;
-  const { data } = await createPublicClient().from("settings").select("value").eq("key", "delivery_methods").single();
-  return (data?.value as DeliveryMethod[]) ?? DEMO_METHODS;
+/** Zones + pickup + blackout days, read with the anon client (settings are public). */
+export async function getDeliveryConfig(): Promise<DeliveryConfig> {
+  if (!isSupabaseConfigured) return { shipping: DEFAULT_SHIPPING, blackout: [] };
+  const { data } = await createPublicClient().from("settings").select("key, value").in("key", ["shipping", "deliveryBlackout"]);
+  const by = new Map((data ?? []).map((r) => [r.key as string, r.value]));
+  return { shipping: parseShipping(by.get("shipping")), blackout: normalizeBlackout(by.get("deliveryBlackout")) };
 }
 
 export type SavedAddress = {
@@ -21,8 +20,9 @@ export type SavedAddress = {
   label: string | null;
   recipientName: string;
   phone: string;
-  province: string;
+  city: string;
   district: string;
+  khoroo: number | null;
   detail: string;
   note: string | null;
   isDefault: boolean;
@@ -37,8 +37,9 @@ export async function getMyAddresses(): Promise<SavedAddress[]> {
     label: a.label,
     recipientName: a.recipient_name,
     phone: a.phone,
-    province: a.province,
+    city: a.province,
     district: a.district,
+    khoroo: a.khoroo ?? null,
     detail: a.detail,
     note: a.note,
     isDefault: a.is_default,

@@ -15,6 +15,7 @@ import { firstParam, rangeQuery, resolveRange } from "@/features/admin/finance/r
 import { requireRole } from "@/lib/auth";
 import { UB_TZ, formatDate, formatMNT } from "@/lib/format";
 import { createClient } from "@/lib/supabase/server";
+import { DesktopTable, ListEmpty, MobileCard, MobileCards } from "@/features/admin/ui/responsive-list";
 import { cn } from "@/lib/utils";
 
 export const metadata = { title: "Зардал" };
@@ -40,7 +41,7 @@ export default async function AdminCostsPage({ searchParams }: PageProps<"/admin
   const params = await searchParams;
   const range = resolveRange(params, "month");
   const catParam = firstParam(params.cat);
-  const categoryId = z.uuid().safeParse(catParam).success ? catParam : undefined;
+  const categoryId = z.guid().safeParse(catParam).success ? catParam : undefined;
   const today = ubToday();
 
   const supabase = await createClient();
@@ -138,7 +139,7 @@ export default async function AdminCostsPage({ searchParams }: PageProps<"/admin
             </Link>
           ))}
         </nav>
-        <div className="overflow-x-auto rounded border">
+        <DesktopTable>
           <table className="w-full text-sm">
             <thead className="bg-muted text-left">
               <tr>
@@ -204,8 +205,55 @@ export default async function AdminCostsPage({ searchParams }: PageProps<"/admin
               ))}
             </tbody>
           </table>
-          {!costs.data.length && !error ? <p className="p-6 text-center text-muted-foreground">Энэ хугацаанд зардал бүртгэгдээгүй байна</p> : null}
-        </div>
+        </DesktopTable>
+        <MobileCards label="Зардлын бичилтүүд">
+          {costs.data.map((c) => (
+            <MobileCard key={c.id}>
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="flex items-center gap-1.5 font-semibold">
+                    {c.categoryName}
+                    {c.isRecurring ? <Repeat className="size-3.5 text-muted-foreground" aria-label="Давтагддаг" /> : null}
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    {c.date.replaceAll("-", ".")} · {PAYMENT_METHOD_LABEL[c.paymentMethod] ?? c.paymentMethod}
+                    {c.vendor ? ` · ${c.vendor}` : ""}
+                  </p>
+                </div>
+                <span className="shrink-0 font-semibold tabular-nums">{formatMNT(c.amount)}</span>
+              </div>
+              {c.description ? <p className="line-clamp-3 text-muted-foreground">{c.description}</p> : null}
+              <div className="flex items-center gap-2 border-t pt-3">
+                {c.receiptPath ? (
+                  <a href={`/api/admin/costs/receipt/${c.id}`} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center gap-1 underline">
+                    <FileText className="size-4" /> Баримт
+                  </a>
+                ) : (
+                  <span className="text-xs text-muted-foreground">Баримтгүй</span>
+                )}
+                <div className="ml-auto flex items-center gap-1">
+                  <CostEditor
+                    categories={editorCategories}
+                    defaultDate={today}
+                    initial={{
+                      id: c.id,
+                      date: c.date,
+                      categoryId: c.categoryId,
+                      amount: c.amount,
+                      description: c.description ?? "",
+                      vendor: c.vendor ?? "",
+                      paymentMethod: c.paymentMethod,
+                      isRecurring: c.isRecurring,
+                      receiptPath: c.receiptPath ?? "",
+                    }}
+                  />
+                  <CostDeleteButton id={c.id} />
+                </div>
+              </div>
+            </MobileCard>
+          ))}
+        </MobileCards>
+        {!costs.data.length && !error ? <ListEmpty>Энэ хугацаанд зардал бүртгэгдээгүй байна</ListEmpty> : null}
       </section>
 
       {isSuper && !cats.error ? (

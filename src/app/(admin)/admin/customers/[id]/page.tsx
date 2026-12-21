@@ -33,7 +33,7 @@ function Empty({ children }: { children: React.ReactNode }) {
 export default async function AdminCustomerPage({ params }: PageProps<"/admin/customers/[id]">) {
   const me = await requireRole(["operator", "super_admin"]);
   const { id } = await params;
-  if (!z.uuid().safeParse(id).success) notFound();
+  if (!z.guid().safeParse(id).success) notFound();
   const data = await getCustomerDetail(id);
   if (!data) notFound();
   const { profile: p, addresses, orders, cnc, ledger, ledgerError, staffNames, reviews } = data;

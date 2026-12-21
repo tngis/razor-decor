@@ -86,7 +86,7 @@ export function buildAiPrompt(preset: AiPresetKey, mode: "generate" | "edit", ct
 
 export const aiGenerateSchema = z
   .object({
-    productId: z.uuid(),
+    productId: z.guid(),
     mode: z.enum(["generate", "edit"]),
     prompt: z.string().trim().min(10, "Тайлбар хэт богино байна").max(3000, "Тайлбар хэт урт байна"),
     size: z.enum(["1024x1024", "1536x1024", "1024x1536"]),
@@ -95,6 +95,8 @@ export const aiGenerateSchema = z
     transparent: z.boolean().default(false),
     /** Edit mode: public URL of one of this product's images. */
     referenceUrl: z.url().optional(),
+    /** New-product form: no product row yet, productId is the draft id its uploads live under. */
+    draft: z.boolean().default(false),
   })
   .refine((v) => v.mode === "generate" || !!v.referenceUrl, { message: "Лавлах зураг сонгоно уу", path: ["referenceUrl"] });
 

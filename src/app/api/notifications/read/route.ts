@@ -5,7 +5,7 @@ import { jsonError, parseJson } from "@/lib/api";
 import { createClient } from "@/lib/supabase/server";
 
 const schema = z.union([
-  z.object({ ids: z.array(z.uuid()).min(1).max(200) }),
+  z.object({ ids: z.array(z.guid()).min(1).max(200) }),
   z.object({ all: z.literal(true) }),
 ]);
 

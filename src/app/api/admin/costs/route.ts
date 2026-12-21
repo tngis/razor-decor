@@ -9,7 +9,7 @@ import { getProfile, isStaff } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
-const querySchema = z.object({ from: day, to: day, cat: z.uuid().optional() });
+const querySchema = z.object({ from: day, to: day, cat: z.guid().optional() });
 
 /** GET /api/admin/costs?from=yyyy-MM-dd&to=yyyy-MM-dd[&cat=uuid] → CSV of cost entries */
 export async function GET(req: NextRequest) {

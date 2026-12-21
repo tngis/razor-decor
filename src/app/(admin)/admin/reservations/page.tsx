@@ -7,6 +7,7 @@ import { requireRole } from "@/lib/auth";
 import { formatDateTime } from "@/lib/format";
 import { createClient } from "@/lib/supabase/server";
 import { cn } from "@/lib/utils";
+import { DesktopTable, ListEmpty, MobileCard, MobileCards } from "@/features/admin/ui/responsive-list";
 import type { OrderStatus } from "@/types/domain";
 
 export const metadata = { title: "Нөөцлөлт" };
@@ -96,11 +97,11 @@ export default async function AdminReservationsPage({ searchParams }: PageProps<
         <RunExpiryButton expiredCount={expiredOrders} />
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-3">
+      <div className="grid grid-cols-3 gap-2 sm:gap-4">
         {stats.map((s) => (
-          <div key={s.label} className="flex flex-col gap-1 rounded border p-5">
-            <span className="text-sm text-muted-foreground">{s.label}</span>
-            <span className={cn("font-display text-3xl font-bold", s.warn && "text-warning")}>{s.value}</span>
+          <div key={s.label} className="flex flex-col gap-1 rounded-lg border bg-background p-4 sm:p-5">
+            <span className="text-xs text-muted-foreground sm:text-sm">{s.label}</span>
+            <span className={cn("font-display text-2xl font-bold sm:text-3xl", s.warn && "text-warning")}>{s.value}</span>
           </div>
         ))}
       </div>
@@ -150,7 +151,7 @@ export default async function AdminReservationsPage({ searchParams }: PageProps<
         <p className="text-sm text-danger">Ачаалж чадсангүй: {(activeRes.error ?? otherRes.error)?.message}</p>
       ) : null}
 
-      <div className="overflow-x-auto rounded border">
+      <DesktopTable>
         <table className="w-full text-sm">
           <thead className="bg-muted text-left">
             <tr>
@@ -196,8 +197,49 @@ export default async function AdminReservationsPage({ searchParams }: PageProps<
             ))}
           </tbody>
         </table>
-        {!rows.length ? <p className="p-6 text-center text-muted-foreground">Түгжээ алга</p> : null}
-      </div>
+      </DesktopTable>
+      <MobileCards label="Түгжээнүүд">
+        {rows.map((r) => (
+          <MobileCard key={r.id}>
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                {r.order ? (
+                  <Link href={`/admin/orders/${r.order.id}`} className="font-mono font-semibold">{r.order.number}</Link>
+                ) : (
+                  <span>—</span>
+                )}
+                {r.order ? <p className="truncate text-xs text-muted-foreground">{r.order.customer_name} · {r.order.phone}</p> : null}
+              </div>
+              <Badge tone={STATUS_TONE[r.status]} className="shrink-0">{STATUS_LABEL[r.status]}</Badge>
+            </div>
+            <div>
+              <p>
+                {r.variant?.product?.name ?? "—"} <span className="font-semibold tabular-nums">× {r.quantity}</span>
+              </p>
+              <p className="text-xs text-muted-foreground">
+                <span className="font-mono">{r.variant?.sku}</span> · {variantLabel(r.variant?.options ?? null)}
+              </p>
+            </div>
+            <div className="flex items-end justify-between gap-3">
+              <p className="text-xs text-muted-foreground">
+                {r.status === "active" ? (
+                  <>
+                    Дуусах {formatDateTime(r.expires_at)}
+                    <span className="block text-foreground"><TimeLeft expiresAt={r.expires_at} serverNow={serverNow} /></span>
+                  </>
+                ) : (
+                  <>Үүссэн {formatDateTime(r.created_at)}</>
+                )}
+              </p>
+              {r.order ? <Badge tone={ORDER_STATUS_TONE[r.order.status]}>{ORDER_STATUS_LABEL[r.order.status]}</Badge> : null}
+            </div>
+            {r.status === "active" && r.order?.status === "pending_payment" ? (
+              <CancelOrderButton orderId={r.order.id} orderNumber={r.order.number} />
+            ) : null}
+          </MobileCard>
+        ))}
+      </MobileCards>
+      {!rows.length ? <ListEmpty>Түгжээ алга</ListEmpty> : null}
     </div>
   );
 }

@@ -11,7 +11,7 @@ export const metadata = { title: "Нийтлэл засах · Блог" };
 export default async function EditBlogPostPage({ params }: PageProps<"/admin/blog/[id]">) {
   await requireRole(["operator", "super_admin"]);
   const { id } = await params;
-  if (!z.uuid().safeParse(id).success) notFound();
+  if (!z.guid().safeParse(id).success) notFound();
   const supabase = await createClient();
   const { data } = await supabase.from("blog_posts").select("*").eq("id", id).maybeSingle();
   if (!data) notFound();

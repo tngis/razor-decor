@@ -18,7 +18,7 @@ type OrderEmbed = { id: string; number: string; customer_name: string; phone: st
 export default async function AdminReturnDetail({ params }: PageProps<"/admin/returns/[id]">) {
   await requireRole(["operator", "super_admin"]);
   const { id } = await params;
-  if (!z.uuid().safeParse(id).success) notFound();
+  if (!z.guid().safeParse(id).success) notFound();
   const supabase = await createClient();
   const { data: r } = await supabase
     .from("return_requests")

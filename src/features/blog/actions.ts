@@ -10,7 +10,7 @@ import { blogPostSchema, blogStatusSchema } from "./schema";
 
 type Result = { ok: true } | { error: string };
 
-const idSchema = z.uuid();
+const idSchema = z.guid();
 const firstIssue = (e: z.ZodError) => e.issues[0]?.message ?? "Буруу утга";
 const STORAGE_PREFIX = "/storage/v1/object/public/product-images/";
 

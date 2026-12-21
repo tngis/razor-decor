@@ -1,4 +1,6 @@
 import { Badge, PicturePlaceholder } from "@/components/ui/misc";
+import { formatAddress } from "@/features/checkout/address";
+import { formatDeliveryDay } from "@/lib/delivery";
 import { formatDateTime, formatMNT } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { OrderView } from "./queries";
@@ -88,9 +90,22 @@ export function OrderDetail({ order, actions }: { order: OrderView; actions?: Re
         <section className="grid gap-6 sm:grid-cols-2">
           <div className="flex flex-col gap-1 text-[15px]">
             <h2 className="mb-1 text-xl font-semibold">Хүргэлт</h2>
+            {order.deliveryMethod === "pickup" || a.pickup ? (
+              <span className="font-medium">Үйлдвэрээс очиж авна</span>
+            ) : order.deliverOn ? (
+              <span>
+                <span className="text-muted-foreground">Хүргэх өдөр: </span>
+                <span className="font-medium">{formatDeliveryDay(order.deliverOn)}</span>
+              </span>
+            ) : null}
             <span>{order.customerName} · {order.phone}</span>
-            {a.pickup ? <span>Үйлдвэрээс очиж авна</span> : <span>{[a.province, a.district, a.detail].filter(Boolean).join(", ")}</span>}
+            {!a.pickup && order.deliveryMethod !== "pickup" ? <span>{formatAddress(a)}</span> : null}
             {a.note ? <span className="text-muted-foreground">{a.note}</span> : null}
+            {order.note ? (
+              <span className="text-muted-foreground">
+                {a.remote ? "Унаа явах газар" : "Тэмдэглэл"}: {order.note}
+              </span>
+            ) : null}
           </div>
           <dl className="flex flex-col gap-1.5 text-[15px]">
             <h2 className="mb-1 text-xl font-semibold">Төлбөр</h2>

@@ -1,13 +1,13 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Select, Textarea } from "@/components/ui/input";
 import { saveProduct } from "./actions";
-import { slugify } from "./schema";
+import { slugify, type ProductInput } from "./schema";
 
 export type ProductFormValues = {
   id?: string;
@@ -44,32 +44,72 @@ export const EMPTY_PRODUCT: ProductFormValues = {
 
 const DEFAULT_PLATE = { mainMax: 8, subMax: 20, logo: true };
 
-export function ProductForm({ initial, categories }: { initial: ProductFormValues; categories: { id: string; name: string }[] }) {
+export function ProductForm({
+  initial,
+  categories,
+  top,
+  bottom,
+  onValuesChange,
+  create,
+}: {
+  initial: ProductFormValues;
+  categories: { id: string; name: string }[];
+  /** Extra sections rendered above / below the product fields (new-product form: images, variants, tags). */
+  top?: ReactNode;
+  bottom?: ReactNode;
+  onValuesChange?: (values: ProductFormValues) => void;
+  /** Replaces the plain insert for a new product; returns the new id or an error. */
+  create?: (product: ProductInput) => Promise<{ ok: true; id: string } | { error: string }>;
+}) {
   const router = useRouter();
   const [pending, start] = useTransition();
+  const [leaving, setLeaving] = useState(false);
   const [v, setV] = useState(initial);
   const [slugTouched, setSlugTouched] = useState(Boolean(initial.id));
   const set = <K extends keyof ProductFormValues>(k: K, value: ProductFormValues[K]) => setV((s) => ({ ...s, [k]: value }));
+  const onValuesChangeRef = useRef(onValuesChange);
+  useEffect(() => {
+    onValuesChangeRef.current = onValuesChange;
+  });
+  useEffect(() => {
+    onValuesChangeRef.current?.(v);
+  }, [v]);
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
     start(async () => {
-      const r = await saveProduct({
+      const product: ProductInput = {
         ...v,
         specs: v.specs.filter((s) => s.label.trim() && s.value.trim()),
         customization: v.kind === "plate" ? (v.customization ?? DEFAULT_PLATE) : null,
-      });
+      };
+      const r = !v.id && create ? await create(product) : await saveProduct(product);
       if ("error" in r) {
         toast.error(r.error);
         return;
       }
-      toast.success(v.id ? "Хадгаллаа" : "Бараа үүслээ. Variant, зургаа нэмнэ үү.");
-      if (!v.id) router.push(`/admin/products/${r.id}`);
+      if (v.id) {
+        toast.success("Хадгаллаа");
+        return;
+      }
+      toast.success(create ? `«${v.name}» нэмэгдлээ` : "Бараа үүслээ. Variant, зургаа нэмнэ үү.");
+      setLeaving(true);
+      router.push(`/admin/products/${r.id}`);
     });
   }
 
+  const busy = pending || leaving;
+
   return (
-    <form onSubmit={submit} className="flex flex-col gap-6">
+    <form
+      onSubmit={submit}
+      // Enter in a single-line field must not submit a long form half-filled (textareas keep their newline).
+      onKeyDown={(e) => {
+        if (e.key === "Enter" && e.target instanceof HTMLInputElement && e.target.type !== "submit") e.preventDefault();
+      }}
+      className="flex flex-col gap-6"
+    >
+      {top}
       <section className="grid gap-4 rounded border p-5 md:grid-cols-2">
         <h2 className="text-lg font-semibold md:col-span-2">Үндсэн мэдээлэл</h2>
         <Field label="Нэр" htmlFor="p-name">
@@ -213,8 +253,11 @@ export function ProductForm({ initial, categories }: { initial: ProductFormValue
         </div>
       </section>
 
-      <div className="flex gap-2">
-        <Button type="submit" disabled={pending}>{pending ? "Хадгалж байна…" : v.id ? "Хадгалах" : "Бараа үүсгэх"}</Button>
+      {bottom}
+
+      <div className={create ? "sticky bottom-0 z-10 -mx-1 flex items-center gap-3 border-t bg-background px-1 py-3" : "flex gap-2"}>
+        <Button type="submit" disabled={busy}>{busy ? "Хадгалж байна…" : v.id ? "Хадгалах" : create ? "Бараа нэмэх" : "Бараа үүсгэх"}</Button>
+        {create ? <span className="text-sm text-muted-foreground">Зураг, variant, шошго бүгд хамт хадгалагдана.</span> : null}
       </div>
     </form>
   );

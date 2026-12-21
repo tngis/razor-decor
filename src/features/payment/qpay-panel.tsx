@@ -36,7 +36,7 @@ export function QPayPanel({
   isPaid: (body: Record<string, unknown>) => boolean | "dead";
 }) {
   const router = useRouter();
-  const clearCart = useCart((s) => s.clear);
+  const clearCart = useCart((s) => s.clearOrdered);
   const [state, setState] = useState<State>("loading");
   const [invoice, setInvoice] = useState<Invoice | null>(null);
   const [error, setError] = useState<string | null>(null);

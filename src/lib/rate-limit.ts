@@ -1,8 +1,8 @@
 import "server-only";
 
 /**
- * Light per-user sliding-window limiter kept in process memory. Good enough to stop
- * accidental hammering of a paid API from the admin; it resets on redeploy and is per instance.
+ * Light sliding-window limiter kept in process memory. Good enough to stop
+ * accidental or scripted hammering (paid AI API, order spam); it resets on redeploy and is per instance.
  */
 const hits = new Map<string, number[]>();
 

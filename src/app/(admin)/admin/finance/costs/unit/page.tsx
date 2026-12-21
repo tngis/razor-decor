@@ -10,6 +10,7 @@ import { firstParam } from "@/features/admin/finance/range";
 import { requireRole } from "@/lib/auth";
 import { formatMNT } from "@/lib/format";
 import { createClient } from "@/lib/supabase/server";
+import { CardStats, DesktopTable, ListEmpty, MobileCard, MobileCards } from "@/features/admin/ui/responsive-list";
 import { cn } from "@/lib/utils";
 
 export const metadata = { title: "Барааны өртөг" };
@@ -72,7 +73,7 @@ export default async function AdminUnitCostsPage({ searchParams }: PageProps<"/a
 
       {r.error ? <p className="rounded border border-danger p-4 text-danger">{r.error}</p> : null}
 
-      <div className="overflow-x-auto rounded border">
+      <DesktopTable>
         <table className="w-full text-sm">
           <thead className="bg-muted text-left">
             <tr>
@@ -119,8 +120,45 @@ export default async function AdminUnitCostsPage({ searchParams }: PageProps<"/a
             })}
           </tbody>
         </table>
-        {!r.data.length && !r.error ? <p className="p-6 text-center text-muted-foreground">Бараа олдсонгүй</p> : null}
-      </div>
+      </DesktopTable>
+      <MobileCards label="Барааны өртөг">
+        {r.data.map((v) => {
+          const margin = v.costPrice !== null ? v.price - v.costPrice : null;
+          const pct = margin !== null && v.price > 0 ? Math.round((margin / v.price) * 100) : null;
+          return (
+            <MobileCard key={v.variantId}>
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <Link href={`/admin/products/${v.productId}`} className="font-semibold">{v.productName}</Link>
+                  <p className="text-xs text-muted-foreground">
+                    {v.label ? `${v.label} · ` : ""}
+                    <span className="font-mono">{v.sku}</span>
+                  </p>
+                </div>
+                {!v.isActive ? <Badge tone="neutral" className="shrink-0">Идэвхгүй</Badge> : null}
+              </div>
+              <CardStats
+                items={[
+                  { label: "Зарах үнэ", value: formatMNT(v.price) },
+                  {
+                    label: "Нийт ашиг",
+                    value:
+                      margin !== null ? (
+                        <span className={cn(margin < 0 && "text-danger")}>
+                          {formatMNT(margin)} <span className="text-xs text-muted-foreground">· {pct}%</span>
+                        </span>
+                      ) : (
+                        "—"
+                      ),
+                  },
+                ]}
+              />
+              <UnitCostInput key={`${v.variantId}-${v.costPrice ?? ""}`} variantId={v.variantId} value={v.costPrice} label={`${v.productName} ${v.label}`.trim()} />
+            </MobileCard>
+          );
+        })}
+      </MobileCards>
+      {!r.data.length && !r.error ? <ListEmpty>Бараа олдсонгүй</ListEmpty> : null}
       <Pager page={page} perPage={UNIT_COSTS_PER_PAGE} total={r.total} href={(p) => href(p)} />
     </div>
   );

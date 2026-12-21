@@ -34,10 +34,10 @@ const optText = (max: number) =>
 
 export const productSchema = z
   .object({
-    id: z.uuid().optional(),
+    id: z.guid().optional(),
     name: z.string().trim().min(2, "Нэр хэт богино").max(160),
     slug: z.string().trim().regex(SLUG_RE, "Slug зөвхөн латин жижиг үсэг, тоо, зураас").max(80),
-    categoryId: z.uuid().nullable(),
+    categoryId: z.guid().nullable(),
     kind: z.enum(["standard", "plate"]),
     shortDescription: optText(300),
     descriptionHtml: optText(50_000),
@@ -74,7 +74,7 @@ export const OPTION_TYPE_LABEL: Record<(typeof OPTION_TYPES)[number], string> = 
 
 export const optionsVariantsSchema = z
   .object({
-    productId: z.uuid(),
+    productId: z.guid(),
     options: z
       .array(
         z.object({
@@ -91,7 +91,7 @@ export const optionsVariantsSchema = z
     variants: z
       .array(
         z.object({
-          id: z.uuid().optional(),
+          id: z.guid().optional(),
           sku: z.string().trim().min(1, "SKU хоосон").max(64),
           options: z.record(z.string(), z.string()),
           price: z.number().int().min(0),
@@ -136,16 +136,16 @@ export const IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp", "image/avif
 export const IMAGE_MAX_BYTES = 10 * 1024 * 1024;
 
 export const imageUploadSchema = z.object({
-  productId: z.uuid(),
+  productId: z.guid(),
   name: z.string().min(1).max(200),
   size: z.number().int().positive().max(IMAGE_MAX_BYTES, "Зураг 10MB-аас их байна"),
   type: z.enum(IMAGE_TYPES, "Зөвхөн JPG, PNG, WEBP, AVIF зураг"),
 });
 
 export const imagesUpdateSchema = z.object({
-  productId: z.uuid(),
+  productId: z.guid(),
   images: z
-    .array(z.object({ id: z.uuid(), alt: optText(200), colorValue: optText(60) }))
+    .array(z.object({ id: z.guid(), alt: optText(200), colorValue: optText(60) }))
     .max(60),
 });
 

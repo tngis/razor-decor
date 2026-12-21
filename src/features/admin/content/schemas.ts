@@ -31,7 +31,7 @@ const localDateTime = z.string().refine((v) => v === "" || LOCAL_RE.test(v), "О
 
 export const heroSlideSchema = z
   .object({
-    id: z.uuid().optional(),
+    id: z.guid().optional(),
     title: z.string().trim().min(1, "Гарчиг оруулна уу").max(120, "120 тэмдэгтээс ихгүй"),
     subtitle: z.string().trim().max(300, "300 тэмдэгтээс ихгүй"),
     imageUrl: z
@@ -96,37 +96,6 @@ export const storeSettingsSchema = z.object({
 });
 
 export type StoreSettings = z.infer<typeof storeSettingsSchema>;
-
-export const deliveryMethodSchema = z.object({
-  /** Code before this edit; null for a new row. Used to block renaming codes that orders reference. */
-  originalCode: z.string().nullable(),
-  code: z
-    .string()
-    .trim()
-    .min(1, "Код оруулна уу")
-    .max(40)
-    .regex(/^[a-z0-9_]+$/, "Зөвхөн жижиг латин үсэг, тоо, “_”"),
-  label: z.string().trim().min(1, "Нэр оруулна уу").max(80),
-  fee: z.number().int("Бүхэл тоо").min(0).max(1_000_000),
-  eta: z.string().trim().max(60),
-});
-
-export const deliveryMethodsSchema = z
-  .array(deliveryMethodSchema)
-  .min(1, "Дор хаяж нэг хүргэлтийн арга байх ёстой")
-  .max(20)
-  .superRefine((list, ctx) => {
-    const seen = new Set<string>();
-    list.forEach((m, i) => {
-      if (seen.has(m.code)) ctx.addIssue({ code: "custom", path: [i, "code"], message: "Код давхардсан байна" });
-      seen.add(m.code);
-    });
-  });
-
-export type DeliveryMethodInput = z.infer<typeof deliveryMethodSchema>;
-
-/** Checkout treats this code specially (no address needed), so it can never be renamed. */
-export const PICKUP_CODE = "pickup";
 
 export const reservationSettingsSchema = z.object({
   ttl_minutes: z.number().int("Бүхэл тоо").min(5, "5-аас багагүй").max(1440, "1440-өөс ихгүй"),

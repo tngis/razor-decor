@@ -13,7 +13,7 @@ export const metadata = { title: "Арга хэмжээ засах · Хямдр
 export default async function EditSaleEventPage({ params }: PageProps<"/admin/promotions/[id]">) {
   await requireRole(["operator", "super_admin"]);
   const { id } = await params;
-  if (!z.uuid().safeParse(id).success) notFound();
+  if (!z.guid().safeParse(id).success) notFound();
   const supabase = await createClient();
   const [event, products, others, { count }] = await Promise.all([
     getSaleEventInput(id),

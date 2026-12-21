@@ -1,106 +1,165 @@
 "use client";
 
-import {
-  createColumnHelper,
-  flexRender,
-  getCoreRowModel,
-  getFilteredRowModel,
-  getSortedRowModel,
-  useReactTable,
-  type SortingState,
-} from "@tanstack/react-table";
 import Link from "next/link";
-import { useState } from "react";
-import { Input } from "@/components/ui/input";
+import { useOptimistic, useTransition } from "react";
+import { toast } from "sonner";
 import { Badge } from "@/components/ui/misc";
 import { ORDER_STATUS_LABEL, ORDER_STATUS_TONE } from "@/features/orders/status";
+import { formatDayChip } from "@/lib/delivery";
 import { formatDateTime, formatMNT } from "@/lib/format";
-import type { OrderStatus } from "@/types/domain";
+import { cn } from "@/lib/utils";
+import { setOrderStatus } from "./actions";
+import { DesktopTable, MobileCard, MobileCards } from "./ui/responsive-list";
+import type { AdminOrderRow, AdminOrderSort } from "./orders/queries";
 
-export type AdminOrderRow = {
-  id: string;
-  number: string;
-  customerName: string;
-  phone: string;
-  total: number;
-  status: OrderStatus;
-  deliveryMethod: string;
-  createdAt: string;
-  guest: boolean;
-};
+export type { AdminOrderRow };
 
-const col = createColumnHelper<AdminOrderRow>();
-const columns = [
-  col.accessor("number", {
-    header: "Дугаар",
-    cell: (c) => (
-      <Link href={`/admin/orders/${c.row.original.id}`} className="font-semibold underline-offset-4 hover:underline">
-        {c.getValue()}
-      </Link>
-    ),
-  }),
-  col.accessor("createdAt", { header: "Огноо", cell: (c) => formatDateTime(c.getValue()) }),
-  col.accessor("customerName", {
-    header: "Харилцагч",
-    cell: (c) => (
-      <span>
-        {c.getValue()} <span className="text-muted-foreground">· {c.row.original.phone}</span>
-        {c.row.original.guest ? <span className="ml-1 text-xs text-muted-foreground">(guest)</span> : null}
-      </span>
-    ),
-  }),
-  col.accessor("total", { header: "Дүн", cell: (c) => formatMNT(c.getValue()) }),
-  col.accessor("status", { header: "Төлөв", cell: (c) => <Badge tone={ORDER_STATUS_TONE[c.getValue()]}>{ORDER_STATUS_LABEL[c.getValue()]}</Badge> }),
-];
+type SortLink = (col: AdminOrderSort) => { href: string; arrow: string | null };
 
-export function OrdersTable({ rows }: { rows: AdminOrderRow[] }) {
-  const [sorting, setSorting] = useState<SortingState>([{ id: "createdAt", desc: true }]);
-  const [filter, setFilter] = useState("");
-  // eslint-disable-next-line react-hooks/incompatible-library -- TanStack Table v8 returns unstable functions
-  const table = useReactTable({
-    data: rows,
-    columns,
-    state: { sorting, globalFilter: filter },
-    onSortingChange: setSorting,
-    onGlobalFilterChange: setFilter,
-    getCoreRowModel: getCoreRowModel(),
-    getSortedRowModel: getSortedRowModel(),
-    getFilteredRowModel: getFilteredRowModel(),
-  });
+const PREPARABLE = new Set(["paid", "processing"]);
 
+export function OrdersTable({ rows, sortLink }: { rows: AdminOrderRow[]; sortLink: Record<AdminOrderSort, { href: string; arrow: string | null }> }) {
+  const link: SortLink = (c) => sortLink[c];
   return (
-    <div className="flex flex-col gap-4">
-      <Input placeholder="Дугаар, нэр, утсаар хайх" value={filter} onChange={(e) => setFilter(e.target.value)} className="max-w-sm" aria-label="Захиалга хайх" />
-      <div className="overflow-x-auto rounded border">
+    <>
+      <DesktopTable>
         <table className="w-full text-sm">
           <thead className="bg-muted text-left">
-            {table.getHeaderGroups().map((hg) => (
-              <tr key={hg.id}>
-                {hg.headers.map((h) => (
-                  <th key={h.id} className="whitespace-nowrap px-4 py-3 font-semibold">
-                    <button type="button" onClick={h.column.getToggleSortingHandler()} className="flex items-center gap-1">
-                      {flexRender(h.column.columnDef.header, h.getContext())}
-                      {{ asc: "↑", desc: "↓" }[h.column.getIsSorted() as string] ?? null}
-                    </button>
-                  </th>
-                ))}
-              </tr>
-            ))}
+            <tr>
+              <Th sort={link("number")}>Дугаар</Th>
+              <Th sort={link("created")}>Огноо</Th>
+              <Th sort={link("deliver")}>Хүргэх өдөр</Th>
+              <Th sort={link("name")}>Хэрэглэгч</Th>
+              <th className="px-3 py-3 font-semibold">Утас</th>
+              <th className="px-3 py-3 font-semibold">Бүс</th>
+              <Th sort={link("total")} className="text-right">
+                Дүн
+              </Th>
+              <th className="px-3 py-3 font-semibold">Төлбөр</th>
+              <th className="px-3 py-3 font-semibold">Төлөв</th>
+              <th className="px-3 py-3 text-center font-semibold">Бэлдсэн</th>
+            </tr>
           </thead>
           <tbody className="divide-y">
-            {table.getRowModel().rows.map((r) => (
-              <tr key={r.id} className="hover:bg-muted/50">
-                {r.getVisibleCells().map((c) => (
-                  <td key={c.id} className="whitespace-nowrap px-4 py-3">
-                    {flexRender(c.column.columnDef.cell, c.getContext())}
-                  </td>
-                ))}
+            {rows.map((o) => (
+              <tr key={o.id} className="hover:bg-muted/50">
+                <td className="whitespace-nowrap px-3 py-2.5">
+                  <Link href={`/admin/orders/${o.id}`} className="font-mono font-semibold underline-offset-4 hover:underline">
+                    {o.number}
+                  </Link>
+                </td>
+                <td className="whitespace-nowrap px-3 py-2.5 text-muted-foreground">{formatDateTime(o.createdAt)}</td>
+                <td className="whitespace-nowrap px-3 py-2.5">{deliveryCell(o)}</td>
+                <td className="px-3 py-2.5">
+                  {o.customerName}
+                  {o.guest ? <span className="ml-1 text-xs text-muted-foreground">(зочин)</span> : null}
+                </td>
+                <td className="whitespace-nowrap px-3 py-2.5">{o.phone}</td>
+                <td className="px-3 py-2.5">{o.zone ? <span className="inline-flex size-6 items-center justify-center rounded-full border text-xs font-semibold">{o.zone}</span> : "—"}</td>
+                <td className="whitespace-nowrap px-3 py-2.5 text-right font-medium">{formatMNT(o.total)}</td>
+                <td className="whitespace-nowrap px-3 py-2.5">
+                  <PaymentBadge row={o} />
+                </td>
+                <td className="whitespace-nowrap px-3 py-2.5">
+                  <Badge tone={ORDER_STATUS_TONE[o.status]}>{ORDER_STATUS_LABEL[o.status]}</Badge>
+                </td>
+                <td className="px-3 py-2.5 text-center">
+                  <PreparedToggle row={o} />
+                </td>
               </tr>
             ))}
           </tbody>
         </table>
-        {!table.getRowModel().rows.length ? <p className="p-6 text-center text-muted-foreground">Захиалга алга</p> : null}
-      </div>
-    </div>
+      </DesktopTable>
+
+      <MobileCards label="Захиалгын жагсаалт">
+        {rows.map((o) => (
+          <MobileCard key={o.id}>
+            <Link href={`/admin/orders/${o.id}`} className="flex flex-col gap-2">
+              <span className="flex items-center justify-between gap-3">
+                <span className="font-mono font-semibold">{o.number}</span>
+                <span className="font-semibold tabular-nums">{formatMNT(o.total)}</span>
+              </span>
+              <span className="flex items-start justify-between gap-3">
+                <span className="min-w-0">
+                  <span className="block truncate">
+                    {o.customerName}
+                    {o.guest ? <span className="text-xs text-muted-foreground"> (зочин)</span> : null}
+                  </span>
+                  <span className="block text-xs text-muted-foreground">{o.phone}</span>
+                </span>
+                <span className="shrink-0 text-right text-xs text-muted-foreground">
+                  {formatDateTime(o.createdAt)}
+                  <span className="block">
+                    {o.zone ? `${o.zone} бүс · ` : ""}
+                    {deliveryCell(o)}
+                  </span>
+                </span>
+              </span>
+              <span className="flex flex-wrap gap-1.5">
+                <Badge tone={ORDER_STATUS_TONE[o.status]}>{ORDER_STATUS_LABEL[o.status]}</Badge>
+                <PaymentBadge row={o} />
+              </span>
+            </Link>
+            {/* Outside the link: a tap on the box must not open the order. */}
+            {PREPARABLE.has(o.status) ? (
+              <label className="flex min-h-11 items-center gap-3 border-t pt-3">
+                <PreparedToggle row={o} />
+                Бэлдсэн
+              </label>
+            ) : null}
+          </MobileCard>
+        ))}
+      </MobileCards>
+    </>
+  );
+}
+
+function deliveryCell(o: AdminOrderRow) {
+  if (o.deliveryMethod === "pickup") return "Очиж авна";
+  return o.deliverOn ? formatDayChip(o.deliverOn) : "—";
+}
+
+/** Badges only where someone has to act (Vonscent): unpaid, and cancelled-after-payment (refund). */
+function PaymentBadge({ row }: { row: AdminOrderRow }) {
+  if (row.status === "cancelled" && row.paid) return <Badge tone="danger">Буцаах шаардлагатай</Badge>;
+  if (!row.paid) return row.status === "cancelled" ? <span className="text-muted-foreground">—</span> : <Badge tone="warning">Төлөөгүй</Badge>;
+  return <span className="text-muted-foreground">Төлсөн</span>;
+}
+
+/** «Бэлдсэн» = paid ⇄ processing, optimistic with rollback on error. */
+function PreparedToggle({ row }: { row: AdminOrderRow }) {
+  const [pending, start] = useTransition();
+  const [status, setOptimistic] = useOptimistic(row.status);
+  if (!PREPARABLE.has(row.status)) return <span className="text-muted-foreground">—</span>;
+  const prepared = status === "processing";
+  return (
+    <input
+      type="checkbox"
+      className={cn("size-5 cursor-pointer accent-foreground", pending && "opacity-60")}
+      checked={prepared}
+      disabled={pending}
+      aria-label={`${row.number} бэлдсэн`}
+      onChange={() =>
+        start(async () => {
+          const next = prepared ? "paid" : "processing";
+          setOptimistic(next);
+          const r = await setOrderStatus(row.id, next);
+          if ("error" in r) toast.error(r.error);
+          else toast.success(prepared ? `${row.number} захиалгыг бэлдэгдээгүй болгож буцаалаа.` : `${row.number} захиалгыг бэлдсэн гэж тэмдэглэлээ.`);
+        })
+      }
+    />
+  );
+}
+
+function Th({ sort, children, className }: { sort: { href: string; arrow: string | null }; children: React.ReactNode; className?: string }) {
+  return (
+    <th className={cn("whitespace-nowrap px-3 py-3 font-semibold", className)}>
+      <Link href={sort.href} className="inline-flex items-center gap-1 hover:underline" scroll={false}>
+        {children}
+        {sort.arrow ? <span aria-hidden>{sort.arrow}</span> : null}
+      </Link>
+    </th>
   );
 }

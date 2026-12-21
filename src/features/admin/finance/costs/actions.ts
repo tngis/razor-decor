@@ -15,7 +15,7 @@ import { RECEIPT_BUCKET, categorySchema, costSchema, unitCostSchema } from "./sc
 type Result = { ok: true } | { error: string };
 
 const firstIssue = (e: z.ZodError) => e.issues[0]?.message ?? "Буруу утга";
-const idSchema = z.uuid();
+const idSchema = z.guid();
 
 function revalidateFinance() {
   revalidatePath("/admin/finance");

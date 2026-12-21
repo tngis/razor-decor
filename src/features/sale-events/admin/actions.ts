@@ -9,7 +9,7 @@ import { fromUbInput, saleEventSchema } from "./schema";
 type Result = { ok: true } | { error: string };
 
 const STAFF = ["operator", "super_admin"] as const;
-const idSchema = z.uuid();
+const idSchema = z.guid();
 
 function revalidateStorefront(id?: string) {
   // Product pages/listings cache for up to 5 minutes; refresh them now.

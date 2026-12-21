@@ -59,7 +59,7 @@ export async function previewBroadcast(input: Segment) {
 }
 
 const sendSchema = z.object({
-  id: z.uuid(),
+  id: z.guid(),
   segment: segmentSchema,
   text: z.string().trim().min(1, "Мессеж хоосон байна").max(1000),
   expectedCount: z.number().int().min(1),

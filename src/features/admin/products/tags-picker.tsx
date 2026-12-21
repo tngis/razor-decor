@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { Plus, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -9,9 +9,27 @@ import { createTag, setProductTags } from "./actions";
 
 type Tag = { id: string; name: string };
 
-export function TagsPicker({ productId, allTags, initialSelected }: { productId: string; allTags: Tag[]; initialSelected: string[] }) {
+export function TagsPicker({
+  productId,
+  allTags,
+  initialSelected,
+  onChange,
+}: {
+  productId?: string;
+  allTags: Tag[];
+  initialSelected: string[];
+  /** Embedded in the new-product form: no own save button, the selection is reported here instead. */
+  onChange?: (tagIds: string[]) => void;
+}) {
   const [tags, setTags] = useState(allTags);
   const [selected, setSelected] = useState(initialSelected);
+  const onChangeRef = useRef(onChange);
+  useEffect(() => {
+    onChangeRef.current = onChange;
+  });
+  useEffect(() => {
+    onChangeRef.current?.(selected);
+  }, [selected]);
   const [query, setQuery] = useState("");
   const [dirty, setDirty] = useState(false);
   const [pending, start] = useTransition();
@@ -41,6 +59,7 @@ export function TagsPicker({ productId, allTags, initialSelected }: { productId:
 
   function save() {
     start(async () => {
+      if (!productId) return;
       const r = await setProductTags(productId, selected);
       if ("error" in r) toast.error(r.error);
       else {
@@ -92,10 +111,12 @@ export function TagsPicker({ productId, allTags, initialSelected }: { productId:
           </Button>
         ) : null}
       </div>
-      <div className="flex items-center gap-3">
-        <Button type="button" size="sm" disabled={pending || !dirty} onClick={save}>Шошго хадгалах</Button>
-        {dirty ? <span className="text-sm text-warning">Хадгалаагүй өөрчлөлт байна</span> : null}
-      </div>
+      {onChange ? null : (
+        <div className="flex items-center gap-3">
+          <Button type="button" size="sm" disabled={pending || !dirty} onClick={save}>Шошго хадгалах</Button>
+          {dirty ? <span className="text-sm text-warning">Хадгалаагүй өөрчлөлт байна</span> : null}
+        </div>
+      )}
     </section>
   );
 }

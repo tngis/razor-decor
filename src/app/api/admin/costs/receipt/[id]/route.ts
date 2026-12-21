@@ -11,7 +11,7 @@ export async function GET(_req: NextRequest, ctx: RouteContext<"/api/admin/costs
   if (!profile || !isStaff(profile.role)) return jsonError("Эрх хүрэхгүй", 403);
 
   const { id } = await ctx.params;
-  if (!z.uuid().safeParse(id).success) return jsonError("Буруу ID", 422);
+  if (!z.guid().safeParse(id).success) return jsonError("Буруу ID", 422);
 
   // Session client: RLS (staff read on costs + finance-receipts objects) is enforced again here.
   const supabase = await createClient();

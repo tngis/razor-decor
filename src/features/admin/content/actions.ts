@@ -3,12 +3,12 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requireRole } from "@/lib/auth";
+import { DELIVERY_BLACKOUT_KEY, deliveryBlackoutSchema } from "@/lib/delivery";
+import { shippingSettingsSchema } from "@/lib/geo/zone";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { homeSectionsSchema } from "./home-sections";
 import {
-  PICKUP_CODE,
-  deliveryMethodsSchema,
   fromUbInput,
   heroSlideSchema,
   reservationSettingsSchema,
@@ -62,7 +62,7 @@ export async function saveHeroSlide(input: unknown): Promise<{ ok: true; id: str
   return { ok: true, id: data.id as string };
 }
 
-const idSchema = z.uuid();
+const idSchema = z.guid();
 
 export async function setHeroSlideActive(id: string, isActive: boolean): Promise<Result> {
   await requireRole(["operator", "super_admin"]);
@@ -189,23 +189,32 @@ export async function saveReservationSettings(input: unknown): Promise<Result> {
   return writeSetting("reservation", { ...(await currentValue("reservation")), ...parsed.data });
 }
 
-export async function saveDeliveryMethods(input: unknown): Promise<Result> {
+
+// ---------------------------------------------------------------------------
+// Delivery zones & blackout days (settings.shipping / settings.deliveryBlackout)
+// ---------------------------------------------------------------------------
+
+export async function saveShippingSettings(input: unknown): Promise<Result> {
   await requireRole(["super_admin"]);
-  const parsed = deliveryMethodsSchema.safeParse(input);
+  const parsed = shippingSettingsSchema.safeParse(input);
   if (!parsed.success) return { error: firstIssue(parsed.error) };
-  const supabase = await createClient();
-  const renamed = parsed.data.filter((m) => m.originalCode !== null && m.originalCode !== m.code);
-  for (const m of renamed) {
-    if (m.originalCode === PICKUP_CODE) return { error: `“${PICKUP_CODE}” кодыг өөрчлөх боломжгүй` };
-    const { count, error } = await supabase
-      .from("orders")
-      .select("id", { count: "exact", head: true })
-      .eq("delivery_method", m.originalCode);
-    if (error) return { error: error.message };
-    if (count) return { error: `“${m.originalCode}” кодыг ${count} захиалга ашигласан тул өөрчлөх боломжгүй` };
+  const codes = parsed.data.zones.map((z) => z.code);
+  if (new Set(codes).size !== codes.length) return { error: "Бүсийн код давхцаж байна" };
+  if (!parsed.data.zones.some((z) => z.deliverable)) return { error: "Дор хаяж нэг бүс хүргэлттэй байх ёстой" };
+  // One area can belong to one zone only.
+  const seen = new Map<string, string>();
+  for (const z of parsed.data.zones) {
+    for (const a of z.areas) {
+      if (seen.has(a)) return { error: `${a} нь ${seen.get(a)} болон ${z.code} бүсэд давхар оноогдсон байна` };
+      seen.set(a, z.code);
+    }
   }
-  return writeSetting(
-    "delivery_methods",
-    parsed.data.map((m) => ({ code: m.code, label: m.label, fee: m.fee, eta: m.eta })),
-  );
+  return writeSetting("shipping", parsed.data);
+}
+
+export async function saveDeliveryBlackout(input: unknown): Promise<Result> {
+  await requireRole(["super_admin"]);
+  const parsed = deliveryBlackoutSchema.safeParse(input);
+  if (!parsed.success) return { error: firstIssue(parsed.error) };
+  return writeSetting(DELIVERY_BLACKOUT_KEY, { days: [...new Set(parsed.data.days)].sort() });
 }

@@ -1,372 +1,479 @@
 "use client";
 
-import { zodResolver } from "@hookform/resolvers/zod";
+import { Check, MapPin, Plus, Store, Truck } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
-import { useForm, useWatch } from "react-hook-form";
+import { useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { z } from "zod";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Select, Textarea } from "@/components/ui/input";
 import { EmptyState, Skeleton } from "@/components/ui/misc";
 import { PhoneVerify } from "@/features/auth/phone-verify";
-import { cartTotals, useCart } from "@/features/cart/store";
-import { useCartPriceSync } from "@/features/cart/use-price-sync";
+import { cartTotals, useCart, useCheckoutItems } from "@/features/cart/store";
+import { QuantityInput } from "@/components/ui/quantity";
+import { refreshCartPrices, useCartPriceSync } from "@/features/cart/use-price-sync";
 import { useHydrated } from "@/features/cart/use-hydrated";
+import { DELIVERY_BLACKOUT_LABEL, deliveryDayOptions, formatDeliveryDay } from "@/lib/delivery";
 import { formatMNT } from "@/lib/format";
-import { phoneSchema } from "@/lib/phone";
+import { quoteShipping } from "@/lib/geo/zone";
+import { MN_PHONE_RE, normalizePhone } from "@/lib/phone";
 import { cn } from "@/lib/utils";
-import type { DeliveryMethod } from "@/types/domain";
-import type { SavedAddress } from "./queries";
-import { PROVINCES } from "./schema";
+import { addressTitle, type ShipAddress } from "./address";
+import { AddressDialog } from "./components/address-dialog";
+import { AddressFields, EMPTY_ADDRESS, validateAddress, type AddressErrors } from "./components/address-fields";
+import type { DeliveryConfig, SavedAddress } from "./queries";
 
-const formSchema = z
-  .object({
-    customerName: z.string().trim().min(2, "Нэрээ оруулна уу").max(80),
-    phone: phoneSchema,
-    email: z.union([z.literal(""), z.email("Имэйл буруу байна")]),
-    deliveryMethod: z.string().min(1, "Хүргэлтийн арга сонгоно уу"),
-    province: z.string(),
-    district: z.string(),
-    detail: z.string(),
-    addressNote: z.string().max(300),
-    usePoints: z.boolean(),
-    note: z.string().max(500),
-    acceptTerms: z.boolean().refine((v) => v, "Нөхцөлийг зөвшөөрнө үү"),
-  })
-  .superRefine((v, ctx) => {
-    if (v.deliveryMethod === "pickup") return;
-    if (!v.province) ctx.addIssue({ code: "custom", path: ["province"], message: "Аймаг / дүүрэг сонгоно уу" });
-    if (!v.district.trim()) ctx.addIssue({ code: "custom", path: ["district"], message: "Сум / хороо оруулна уу" });
-    if (v.detail.trim().length < 3) ctx.addIssue({ code: "custom", path: ["detail"], message: "Дэлгэрэнгүй хаягаа оруулна уу" });
-  });
+type Profile = { name: string; phone: string; points: number } | null;
+type Errors = Partial<Record<"address" | "deliverOn" | "note" | "customerName" | "phone" | "email", string>> & { addr?: AddressErrors };
 
-type FormValues = z.input<typeof formSchema>;
-
-const STEPS = ["Мэдээлэл", "Хүргэлт", "Төлбөр"] as const;
+const toShip = (a: SavedAddress): ShipAddress => ({ city: a.city, district: a.district, khoroo: a.khoroo, detail: a.detail });
 
 export function CheckoutForm({
-  methods,
+  config,
   addresses,
   profile,
+  storePhone,
 }: {
-  methods: DeliveryMethod[];
+  config: DeliveryConfig;
   addresses: SavedAddress[];
-  profile: { name: string; phone: string; points: number } | null;
+  profile: Profile;
+  storePhone: string;
 }) {
   const router = useRouter();
   const hydrated = useHydrated();
-  const items = useCart((s) => s.items);
-  // Refresh display prices (live sales) before the customer confirms; create_order() is authoritative.
+  // Buy-now line alone when active, otherwise the checked cart lines (Vonscent).
+  const { items, buyNow } = useCheckoutItems();
+  const markOrdered = useCart((s) => s.markOrdered);
+  const setBuyNowQuantity = useCart((s) => s.setBuyNowQuantity);
   useCartPriceSync();
-  const [guestChosen, setGuestChosen] = useState(false);
-  const [step, setStep] = useState(0);
-  const [phoneToken, setPhoneToken] = useState<string | null>(null);
-  const [submitting, setSubmitting] = useState(false);
-  const defaultAddress = addresses.find((a) => a.isDefault) ?? addresses[0];
 
-  const form = useForm<FormValues>({
-    resolver: zodResolver(formSchema),
-    mode: "onTouched",
-    defaultValues: {
-      customerName: profile?.name ?? "",
-      phone: profile?.phone ?? "",
-      email: "",
-      deliveryMethod: methods[0]?.code ?? "",
-      province: defaultAddress?.province ?? "",
-      district: defaultAddress?.district ?? "",
-      detail: defaultAddress?.detail ?? "",
-      addressNote: defaultAddress?.note ?? "",
-      usePoints: false,
-      note: "",
-      acceptTerms: false,
-    },
-  });
-  const { register, formState, setValue, trigger, control } = form;
-  const errors = formState.errors;
-  const [method, usePoints, phone] = useWatch({ control, name: ["deliveryMethod", "usePoints", "phone"] });
+  const { shipping, blackout } = config;
+  const defaultAddress = addresses.find((a) => a.isDefault) ?? addresses[0];
+  const [method, setMethod] = useState<"delivery" | "pickup">("delivery");
+  // Saved address id, or "new" (typed in the form / the dialog).
+  const [choice, setChoice] = useState<string>(defaultAddress?.id ?? "new");
+  const [draft, setDraft] = useState<ShipAddress>(EMPTY_ADDRESS);
+  const [dialog, setDialog] = useState(false);
+  const [deliverOn, setDeliverOn] = useState("");
+  const [note, setNote] = useState("");
+  const [customerName, setCustomerName] = useState(profile?.name ?? defaultAddress?.recipientName ?? "");
+  const [phone, setPhone] = useState(profile?.phone ?? defaultAddress?.phone ?? "");
+  const [email, setEmail] = useState("");
+  const [editContact, setEditContact] = useState(!(profile?.name && profile.phone));
+  const [phoneToken, setPhoneToken] = useState<string | null>(null);
+  const [usePoints, setUsePoints] = useState(false);
+  const [saveAddress, setSaveAddress] = useState(true);
+  const [errors, setErrors] = useState<Errors>({});
+  const [submitting, setSubmitting] = useState(false);
+  // Server said the total moved: remember it with the total we showed, so any later change drops it.
+  const [changed, setChanged] = useState<{ server: number; base: number } | null>(null);
+  // One id per checkout attempt: a retried submit can never create a second order.
+  const requestId = useRef<string>(crypto.randomUUID());
+
+  const saved = addresses.find((a) => a.id === choice);
+  const address: ShipAddress | null = method === "pickup" ? null : saved ? toShip(saved) : draft;
+  const quote = address ? quoteShipping(shipping, address) : null;
+  const remote = !!quote?.ok && quote.remote;
+  const undeliverable = !!quote && !quote.ok && quote.reason === "undeliverable";
+  const fee = method === "delivery" && quote?.ok ? quote.fee : 0;
+
+  const leadDays = Math.max(0, ...items.map((i) => i.leadDays ?? 0));
+  const days = useMemo(() => deliveryDayOptions(leadDays), [leadDays]);
+  const blocked = useMemo(() => new Set(blackout), [blackout]);
+  const allBlocked = days.every((d) => blocked.has(d));
+  // A day that left the window (lead time grew, admin blocked it) is dropped.
+  const day = deliverOn && days.includes(deliverOn) && !blocked.has(deliverOn) ? deliverOn : "";
 
   if (!hydrated) return <Skeleton className="h-96" />;
   if (!items.length) {
     return (
       <EmptyState
-        title="Сагс хоосон байна"
+        title="Захиалах бараа алга"
+        description="Сагснаасаа захиалах бараагаа сонгоно уу."
         action={
           <Button asChild>
-            <Link href="/products">Бүтээгдэхүүн үзэх</Link>
+            <Link href="/cart">Сагс руу буцах</Link>
           </Button>
         }
       />
     );
   }
 
-  const { subtotal } = cartTotals(items);
-  const fee = methods.find((m) => m.code === method)?.fee ?? 0;
+  const { subtotal, count } = cartTotals(items);
   const points = profile && usePoints ? Math.min(profile.points, subtotal) : 0;
+  const addressKnown = method === "pickup" || !!quote?.ok;
   const total = subtotal + fee - points;
+  const newTotal = changed && changed.base === total ? changed.server : null;
 
-  if (!profile && !guestChosen) {
-    return (
-      <div className="grid max-w-3xl gap-4 sm:grid-cols-2">
-        <div className="flex flex-col gap-3 rounded border-2 border-foreground p-6">
-          <h2 className="text-xl font-semibold">Утсаар нэвтрэх</h2>
-          <p className="text-[15px] text-muted-foreground">Энэ захиалгаар {Math.floor(subtotal * 0.01)} оноо цуглуулж, захиалгаа хялбар хянана.</p>
-          <Button asChild className="mt-auto">
-            <Link href="/login?next=/checkout">Нэвтрэх</Link>
-          </Button>
-        </div>
-        <div className="flex flex-col gap-3 rounded border p-6">
-          <h2 className="text-xl font-semibold">Бүртгэлгүй үргэлжлүүлэх</h2>
-          <p className="text-[15px] text-muted-foreground">Утасны дугаараа SMS кодоор баталгаажуулаад шууд захиална.</p>
-          <Button variant="outline" className="mt-auto" onClick={() => setGuestChosen(true)}>
-            Үргэлжлүүлэх
-          </Button>
-        </div>
-      </div>
-    );
-  }
-
-  async function next() {
-    if (step === 0) {
-      const ok = await trigger(["customerName", "phone", "email"]);
-      if (!ok) return;
-      if (!profile && !phoneToken) return toast.error("Утасны дугаараа баталгаажуулна уу");
+  function validate(): Errors {
+    const e: Errors = {};
+    if (method === "delivery") {
+      if (!address) e.address = "Хүргэлтийн хаягаа оруулна уу";
+      else {
+        const addr = validateAddress(address, remote);
+        if (Object.keys(addr).length) {
+          e.addr = addr;
+          e.address = "Хаягаа бүрэн оруулна уу";
+        }
+      }
+      if (!day) e.deliverOn = "Хүргүүлэх өдөр сонгоно уу.";
+      if (remote && !note.trim()) e.note = "Ачаа очих унаа, буудлын нэрийг бичнэ үү.";
     }
-    if (step === 1 && !(await trigger(["deliveryMethod", "province", "district", "detail"]))) return;
-    setStep((s) => Math.min(s + 1, 2));
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    if (customerName.trim().length < 2) e.customerName = "Нэрээ оруулна уу";
+    if (!MN_PHONE_RE.test(normalizePhone(phone))) e.phone = "8 оронтой утасны дугаар оруулна уу";
+    if (email && !/^\S+@\S+\.\S+$/.test(email)) e.email = "Имэйл хаяг буруу байна";
+    return e;
   }
 
-  async function submit(v: FormValues) {
+  async function submit(ev: React.FormEvent) {
+    ev.preventDefault();
+    if (undeliverable) return;
+    const e = validate();
+    setErrors(e);
+    if (Object.keys(e).length) {
+      if (e.customerName || e.phone || e.email) setEditContact(true);
+      document.querySelector(`[data-section="${e.address || e.deliverOn || e.note ? "address" : "contact"}"]`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+      return;
+    }
+    if (!profile && !phoneToken) {
+      toast.error("Утасны дугаараа баталгаажуулна уу");
+      document.querySelector('[data-section="contact"]')?.scrollIntoView({ behavior: "smooth" });
+      return;
+    }
     setSubmitting(true);
+    const payload = {
+      customerName: customerName.trim(),
+      phone,
+      email,
+      phoneToken: phoneToken ?? undefined,
+      deliveryMethod: method,
+      address: address ?? undefined,
+      deliverOn: method === "delivery" ? day : undefined,
+      pointsToUse: points,
+      note: note.trim() || undefined,
+      saveAddress: !!profile && !saved && saveAddress,
+      expectedTotal: newTotal ?? total,
+      items: items.map((i) => ({ variantId: i.variantId, quantity: i.quantity, customization: i.customization })),
+    };
+    // Nothing changed since the order waiting for payment: same request id -> same order.
+    const signature = JSON.stringify({ ...payload, phoneToken: undefined, saveAddress: undefined });
+    const pending = useCart.getState().pending;
+    const reuse = pending?.requestId && pending.signature === signature ? pending.requestId : null;
+    const send = (id: string) =>
+      fetch("/api/orders", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...payload, requestId: id }) });
     try {
-      const res = await fetch("/api/orders", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          customerName: v.customerName,
-          phone: v.phone,
-          email: v.email,
-          phoneToken: phoneToken ?? undefined,
-          deliveryMethod: v.deliveryMethod,
-          address:
-            v.deliveryMethod === "pickup"
-              ? undefined
-              : { province: v.province, district: v.district, detail: v.detail, note: v.addressNote || undefined },
-          pointsToUse: points,
-          note: v.note || undefined,
-          acceptTerms: v.acceptTerms,
-          items: items.map((i) => ({ variantId: i.variantId, quantity: i.quantity, customization: i.customization })),
-        }),
-      });
-      const body = await res.json();
-      if (!res.ok) throw new Error(body.error ?? "Алдаа гарлаа");
-      // The cart stays until payment succeeds, so a failed/expired payment can be retried.
+      let id = reuse ?? requestId.current;
+      let res = await send(id);
+      let body = await res.json().catch(() => ({}));
+      if (!res.ok && body.code === "REQUEST_USED") {
+        // The earlier order expired or was paid: this is a new order.
+        id = crypto.randomUUID();
+        res = await send(id);
+        body = await res.json().catch(() => ({}));
+      }
+      if (!res.ok) {
+        handleError(body);
+        setSubmitting(false);
+        return;
+      }
+      markOrdered({ orderId: body.orderId, keys: items.map((i) => i.key), buyNow: buyNow || undefined, requestId: id, signature, accessToken: body.accessToken });
+      requestId.current = crypto.randomUUID();
       router.push(`/order/${body.orderId}/pay?t=${body.accessToken}`);
-    } catch (e) {
-      toast.error((e as Error).message);
+    } catch {
+      toast.error("Сүлжээнд холбогдож чадсангүй. Захиалга үүссэн эсэхийг «Захиалга шалгах» хэсгээс харна уу.");
       setSubmitting(false);
     }
   }
 
+  function handleError(body: { code?: string; error?: string; total?: number }) {
+    switch (body.code) {
+      case "TOTAL_CHANGED":
+        if (body.total != null) setChanged({ server: body.total, base: total });
+        // Pull fresh prices into the cart so the lines match the new total.
+        void refreshCartPrices();
+        break;
+      case "DELIVERY_DAY_INVALID":
+      case "DELIVERY_DAY_BLOCKED":
+      case "DELIVERY_DAY_REQUIRED":
+        setDeliverOn("");
+        setErrors((e) => ({ ...e, deliverOn: body.error }));
+        break;
+      case "TRANSPORT_REQUIRED":
+        setErrors((e) => ({ ...e, note: body.error }));
+        break;
+      case "DETAIL_REQUIRED":
+      case "KHOROO_REQUIRED":
+      case "ADDRESS_INCOMPLETE":
+        setErrors((e) => ({ ...e, address: body.error }));
+        break;
+      case "OUT_OF_STOCK":
+      case "VARIANT_UNAVAILABLE":
+        // Vonscent fixes the lines itself: stock refresh lowers quantities and unchecks unsellable lines.
+        void refreshCartPrices();
+        break;
+    }
+    toast.error(body.error ?? "Алдаа гарлаа");
+  }
+
+  const submitLabel = undeliverable
+    ? "Энэ хаяг руу хүргэлт хийхгүй"
+    : submitting
+      ? "Түр хүлээнэ үү…"
+      : newTotal != null
+        ? `Шинэ дүнгээр захиалах · ${formatMNT(newTotal)}`
+        : "Төлбөр төлөх";
+
   return (
-    <form onSubmit={form.handleSubmit(submit)} className="grid gap-10 lg:grid-cols-[1fr_380px]" noValidate>
-      <div className="flex flex-col gap-8">
-        <ol className="flex items-center gap-2 text-sm" aria-label="Алхам">
-          {STEPS.map((label, i) => (
-            <li key={label} className="flex items-center gap-2">
-              {i > 0 ? <span className="h-px w-6 bg-border-strong" aria-hidden /> : null}
-              <button
-                type="button"
-                disabled={i > step}
-                onClick={() => setStep(i)}
-                aria-current={i === step ? "step" : undefined}
-                className={cn("flex min-h-11 items-center gap-2 font-medium", i > step && "text-muted-foreground")}
-              >
-                <span className={cn("flex size-7 items-center justify-center rounded-full border text-xs", i <= step && "border-foreground bg-foreground text-background")}>
-                  {i + 1}
-                </span>
-                {label}
-              </button>
-            </li>
-          ))}
-        </ol>
-
-        {step === 0 ? (
-          <section className="flex max-w-xl flex-col gap-5">
-            <h2 className="text-2xl font-semibold">Холбоо барих мэдээлэл</h2>
-            <Field label="Нэр" htmlFor="customerName" error={errors.customerName?.message}>
-              <Input id="customerName" autoComplete="name" {...register("customerName")} aria-invalid={!!errors.customerName} />
-            </Field>
-            {profile ? (
-              <Field label="Утасны дугаар" htmlFor="phone" error={errors.phone?.message}>
-                <Input id="phone" type="tel" {...register("phone")} readOnly className="bg-muted" />
-              </Field>
-            ) : (
-              <PhoneVerify
-                purpose="guest_checkout"
-                phone={phone}
-                onPhoneChange={(p) => {
-                  setValue("phone", p);
-                  setPhoneToken(null);
-                }}
-                token={phoneToken}
-                onVerified={(p, t) => {
-                  setValue("phone", p, { shouldValidate: true });
-                  setPhoneToken(t);
-                }}
-              />
-            )}
-            <Field label="Имэйл (заавал биш)" htmlFor="email" hint="Баримт имэйлээр авах бол" error={errors.email?.message}>
-              <Input id="email" type="email" autoComplete="email" {...register("email")} />
-            </Field>
-          </section>
+    <form onSubmit={submit} className="grid gap-8 pb-24 lg:grid-cols-[1fr_400px] lg:gap-10 lg:pb-0" noValidate>
+      <div className="flex min-w-0 flex-col gap-6">
+        {!profile ? (
+          <p className="rounded border border-border-strong p-4 text-sm">
+            <Link href="/login?next=/checkout" className="font-semibold underline">
+              Нэвтэрч
+            </Link>{" "}
+            захиалбал {Math.floor(subtotal * 0.01)} оноо цуглуулж, хаягаа хадгална. Зочноор захиалбал оноо хуримтлагдахгүй.
+          </p>
         ) : null}
 
-        {step === 1 ? (
-          <section className="flex max-w-xl flex-col gap-5">
-            <h2 className="text-2xl font-semibold">Хүргэлт</h2>
-            <fieldset className="flex flex-col gap-2.5">
-              <legend className="mb-2 text-sm font-semibold">Хүргэлтийн арга</legend>
-              {methods.map((m) => (
-                <label key={m.code} className={cn("flex min-h-14 cursor-pointer items-center gap-3 rounded border px-4 py-3", method === m.code ? "border-foreground" : "border-border-strong")}>
-                  <input type="radio" value={m.code} {...register("deliveryMethod")} className="size-5 accent-foreground" />
-                  <span className="flex flex-1 flex-col">
-                    <span className="font-medium">{m.label}</span>
-                    <span className="text-[13px] text-muted-foreground">{m.eta}</span>
-                  </span>
-                  <span className="font-semibold">{m.fee ? formatMNT(m.fee) : "Үнэгүй"}</span>
-                </label>
-              ))}
-            </fieldset>
-
-            {method !== "pickup" ? (
-              <>
-                {addresses.length ? (
-                  <Field label="Хадгалсан хаяг" htmlFor="saved">
-                    <Select
-                      id="saved"
-                      defaultValue={defaultAddress?.id}
-                      onChange={(e) => {
-                        const a = addresses.find((x) => x.id === e.target.value);
-                        if (!a) return;
-                        setValue("province", a.province);
-                        setValue("district", a.district);
-                        setValue("detail", a.detail);
-                        setValue("addressNote", a.note ?? "");
-                      }}
-                    >
-                      {addresses.map((a) => (
-                        <option key={a.id} value={a.id}>
-                          {a.label ?? `${a.province}, ${a.district}`}
-                        </option>
-                      ))}
-                    </Select>
-                  </Field>
-                ) : null}
-                <div className="grid gap-5 sm:grid-cols-2">
-                  <Field label="Аймаг / дүүрэг" htmlFor="province" error={errors.province?.message}>
-                    <Select id="province" {...register("province")} aria-invalid={!!errors.province}>
-                      <option value="">Сонгох</option>
-                      {PROVINCES.map((p) => (
-                        <option key={p}>{p}</option>
-                      ))}
-                    </Select>
-                  </Field>
-                  <Field label="Сум / хороо" htmlFor="district" error={errors.district?.message}>
-                    <Input id="district" {...register("district")} aria-invalid={!!errors.district} />
-                  </Field>
-                </div>
-                <Field label="Дэлгэрэнгүй хаяг" htmlFor="detail" hint="Байр, орц, давхар, тоот" error={errors.detail?.message}>
-                  <Input id="detail" autoComplete="street-address" {...register("detail")} aria-invalid={!!errors.detail} />
-                </Field>
-                <Field label="Нэмэлт тайлбар (заавал биш)" htmlFor="addressNote">
-                  <Input id="addressNote" {...register("addressNote")} />
-                </Field>
-              </>
-            ) : (
-              <p className="rounded bg-muted p-4 text-[15px]">Захиалга бэлэн болмогц SMS-ээр мэдэгдэнэ. Үйлдвэрийн хаяг, ажлын цагийг “Холбоо барих” хэсгээс харна уу.</p>
-            )}
-          </section>
-        ) : null}
-
-        {step === 2 ? (
-          <section className="flex max-w-xl flex-col gap-5">
-            <h2 className="text-2xl font-semibold">Төлбөр</h2>
-            {profile && profile.points > 0 ? (
-              <label className="flex cursor-pointer items-center gap-3 rounded border border-border-strong p-4">
-                <input type="checkbox" {...register("usePoints")} className="size-5 accent-foreground" />
-                <span className="flex-1">
-                  <span className="font-medium">Оноо ашиглах</span>
-                  <span className="block text-[13px] text-muted-foreground">Үлдэгдэл {profile.points} оноо = {formatMNT(profile.points)}</span>
-                </span>
-                {usePoints ? <span className="font-semibold">−{formatMNT(points)}</span> : null}
-              </label>
-            ) : null}
-            <Field label="Захиалгын тэмдэглэл (заавал биш)" htmlFor="note">
-              <Textarea id="note" rows={3} {...register("note")} />
-            </Field>
-            <div className="flex items-center gap-3 rounded border border-border-strong p-4">
-              <span className="rounded bg-foreground px-2 py-1 text-xs font-bold text-background">QPay</span>
-              <span className="text-[15px]">QPay болон банкны апп-аар төлнө</span>
+        {/* 1. Delivery address */}
+        <Section n={1} title="Хүргэлтийн хаяг" data-section="address">
+          {shipping.pickup.enabled ? (
+            <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Хүлээн авах хэлбэр">
+              <MethodCard active={method === "delivery"} onClick={() => setMethod("delivery")} icon={<Truck className="size-5" />} label="Хүргүүлэх" />
+              <MethodCard active={method === "pickup"} onClick={() => setMethod("pickup")} icon={<Store className="size-5" />} label={shipping.pickup.label} />
             </div>
-            <label className="flex gap-3 text-sm">
-              <input type="checkbox" {...register("acceptTerms")} className="mt-0.5 size-5 accent-foreground" aria-invalid={!!errors.acceptTerms} />
-              <span>
-                <Link href="/terms" target="_blank" className="underline">Үйлчилгээний нөхцөл</Link>, хүргэлт ба{" "}
-                <Link href="/help#returns" target="_blank" className="underline">буцаалтын нөхцөлийг</Link> зөвшөөрч байна
-              </span>
-            </label>
-            {errors.acceptTerms ? <p className="text-sm text-danger">{errors.acceptTerms.message}</p> : null}
-          </section>
-        ) : null}
-
-        <div className="flex max-w-xl gap-3">
-          {step > 0 ? (
-            <Button type="button" variant="outline" size="lg" onClick={() => setStep((s) => s - 1)}>
-              Буцах
-            </Button>
           ) : null}
-          {step < 2 ? (
-            <Button type="button" size="lg" className="flex-1" onClick={next}>
-              Үргэлжлүүлэх
-            </Button>
+
+          {method === "pickup" ? (
+            <p className="rounded bg-muted p-4 text-[15px]">
+              {shipping.pickup.note || "Захиалга бэлэн болмогц SMS-ээр мэдэгдэнэ."} Хаяг, ажлын цагийг{" "}
+              <Link href="/contact" className="underline">
+                Холбоо барих
+              </Link>{" "}
+              хэсгээс харна уу.
+            </p>
           ) : (
-            <Button type="submit" size="lg" className="flex-1" disabled={submitting}>
-              {submitting ? "Түр хүлээнэ үү…" : `QPay-ээр төлөх · ${formatMNT(total)}`}
-            </Button>
+            <>
+              {addresses.length ? (
+                <div className="flex flex-col gap-2" role="radiogroup" aria-label="Хадгалсан хаяг">
+                  {addresses.map((a) => (
+                    <AddressCard
+                      key={a.id}
+                      active={choice === a.id}
+                      onClick={() => {
+                        setChoice(a.id);
+                        // Recipient follows the address unless the customer typed their own.
+                        if (!customerName || customerName === saved?.recipientName) setCustomerName(a.recipientName);
+                        if (!phone || phone === saved?.phone) setPhone(a.phone);
+                      }}
+                      title={addressTitle(toShip(a))}
+                      detail={a.detail}
+                      isDefault={a.isDefault}
+                    />
+                  ))}
+                  {choice === "new" && validateAddressOk(draft) ? (
+                    <AddressCard active onClick={() => setDialog(true)} title={addressTitle(draft)} detail={draft.detail} badge="Шинэ хаяг" />
+                  ) : null}
+                  <button
+                    type="button"
+                    onClick={() => setDialog(true)}
+                    className="flex min-h-12 items-center gap-2 rounded border border-dashed border-border-strong px-4 text-sm font-medium hover:bg-muted"
+                  >
+                    <Plus className="size-4" aria-hidden /> Шинэ хаяг
+                  </button>
+                  <AddressDialog
+                    open={dialog}
+                    onOpenChange={setDialog}
+                    title="Шинэ хаяг"
+                    submitLabel="Хаяг хэрэглэх"
+                    initial={choice === "new" ? draft : null}
+                    shipping={shipping}
+                    onSubmit={(a) => {
+                      setDraft(a);
+                      setChoice("new");
+                      setDialog(false);
+                    }}
+                  />
+                </div>
+              ) : (
+                <AddressFields value={draft} onChange={setDraft} errors={errors.addr} remote={remote} />
+              )}
+              {errors.address && !errors.addr ? <p className="text-sm text-danger">{errors.address}</p> : null}
+
+              {profile && choice === "new" ? (
+                <label className="flex items-center gap-2 text-sm">
+                  <input type="checkbox" className="size-4 accent-foreground" checked={saveAddress} onChange={(e) => setSaveAddress(e.target.checked)} />
+                  Энэ хаягийг хаягийн дэвтэртээ хадгалах
+                </label>
+              ) : null}
+
+              {undeliverable ? (
+                <div className="flex flex-col gap-3 rounded bg-danger/10 p-4 text-sm">
+                  <p className="font-medium text-danger">Уучлаарай, энэ хаяг руу хүргэлт хийдэггүй.</p>
+                  <div className="flex flex-wrap gap-2">
+                    <Button type="button" size="sm" variant="outline" onClick={() => (addresses.length ? setDialog(true) : setDraft(EMPTY_ADDRESS))}>
+                      Өөр хаяг оруулах
+                    </Button>
+                    {storePhone ? (
+                      <Button size="sm" variant="ghost" asChild>
+                        <a href={`tel:${storePhone}`}>{storePhone} руу залгах</a>
+                      </Button>
+                    ) : null}
+                  </div>
+                </div>
+              ) : (
+                <div className="flex items-center justify-between rounded bg-muted px-4 py-3 text-[15px]">
+                  <span className="flex items-center gap-2">
+                    <MapPin className="size-4" aria-hidden /> Хүргэлт{quote?.ok ? <span className="text-muted-foreground">· {quote.zone.name}</span> : null}
+                  </span>
+                  <span className="font-semibold">{quote?.ok ? (fee ? formatMNT(fee) : "Үнэгүй") : "Хаягаас хамаарна"}</span>
+                </div>
+              )}
+
+              <Field label="Хүргүүлэх өдөр" htmlFor="deliverOn" error={errors.deliverOn}>
+                <Select id="deliverOn" value={day} onChange={(e) => setDeliverOn(e.target.value)} aria-invalid={!!errors.deliverOn} disabled={allBlocked}>
+                  <option value="">Өдөр сонгох</option>
+                  {days.map((d) => (
+                    <option key={d} value={d} disabled={blocked.has(d)}>
+                      {formatDeliveryDay(d)}
+                      {blocked.has(d) ? ` · ${DELIVERY_BLACKOUT_LABEL}` : ""}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+              {allBlocked ? (
+                <p className="text-sm text-danger">Ойрын {days.length} хоногт дотоод ажилтай тул хүргэлт хийх боломжгүй. Утсаар холбогдоно уу.</p>
+              ) : (
+                <p className="text-[13px] text-muted-foreground">
+                  {leadDays
+                    ? `Захиалгаар хийгдэх бараатай тул хамгийн эртдээ ${leadDays + 1} хоногийн дараа хүргэгдэнэ.`
+                    : "Хамгийн эртдээ захиалга хийсэн өдрийн маргааш хүргэгдэнэ."}
+                  {storePhone ? ` Лавлах утас: ${storePhone}.` : ""}
+                </p>
+              )}
+
+              <Field
+                label={remote ? "Унаа явах газар" : "Нэмэлт мэдээлэл (заавал биш)"}
+                htmlFor="note"
+                hint={remote ? "Бид ачааг таны заасан унаанд тавьж өгнө." : "Хүргэлтийн ачаалал, түгжрэлээс шалтгаалж заасан цагт хүргэгдэхгүй байх боломжтой."}
+                error={errors.note}
+              >
+                <Textarea
+                  id="note"
+                  rows={2}
+                  maxLength={500}
+                  value={note}
+                  onChange={(e) => setNote(e.target.value)}
+                  placeholder={remote ? "Драгон төв, Дархан явах унаанд тавих, орой 18:00 хүртэл…" : "Нэмэлт утас, оройн цагаар хүргэх гэх мэт"}
+                  aria-invalid={!!errors.note}
+                />
+              </Field>
+            </>
           )}
-        </div>
+        </Section>
+
+        {/* 2. Recipient */}
+        <Section n={2} title="Хүлээн авагчийн мэдээлэл" data-section="contact">
+          {!editContact && profile ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded bg-muted px-4 py-3 text-[15px]">
+              <span>
+                {customerName} · {phone}
+              </span>
+              <Button type="button" size="sm" variant="ghost" onClick={() => setEditContact(true)}>
+                Өөр хүн хүлээн авах
+              </Button>
+            </div>
+          ) : (
+            <div className="flex flex-col gap-4">
+              <Field label="Нэр" htmlFor="customerName" error={errors.customerName}>
+                <Input id="customerName" autoComplete="shipping name" value={customerName} onChange={(e) => setCustomerName(e.target.value)} aria-invalid={!!errors.customerName} />
+              </Field>
+              {profile ? (
+                <Field label="Утас" htmlFor="phone" error={errors.phone}>
+                  <Input
+                    id="phone"
+                    type="tel"
+                    inputMode="numeric"
+                    maxLength={8}
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value.replace(/\D/g, ""))}
+                    aria-invalid={!!errors.phone}
+                  />
+                </Field>
+              ) : (
+                <PhoneVerify
+                  purpose="guest_checkout"
+                  phone={phone}
+                  onPhoneChange={(p) => {
+                    setPhone(p);
+                    setPhoneToken(null);
+                  }}
+                  token={phoneToken}
+                  onVerified={(p, t) => {
+                    setPhone(p);
+                    setPhoneToken(t);
+                  }}
+                />
+              )}
+            </div>
+          )}
+          <Field label="Имэйл (заавал биш)" htmlFor="email" hint="Захиалгын баримт имэйлээр авах бол" error={errors.email}>
+            <Input id="email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+          </Field>
+        </Section>
       </div>
 
-      <aside className="flex h-fit flex-col gap-4 rounded bg-muted p-6 lg:sticky lg:top-24">
-        <h2 className="text-xl font-semibold">Захиалгын хураангуй</h2>
+      {/* Summary */}
+      <aside className="flex h-fit flex-col gap-4 rounded bg-muted p-6 lg:sticky lg:top-24 lg:max-h-[calc(100vh-7rem)] lg:overflow-y-auto">
+        <div className="flex items-center justify-between">
+          <h2 className="text-xl font-semibold">Захиалгын дэлгэрэнгүй</h2>
+          {buyNow ? (
+            <Link href={`/products/${items[0]?.slug ?? ""}`} className="text-sm underline">
+              Засах
+            </Link>
+          ) : (
+            <Link href="/cart" className="text-sm underline">
+              Засах
+            </Link>
+          )}
+        </div>
         <ul className="flex flex-col gap-3 text-sm">
           {items.map((i) => (
-            <li key={i.key} className="flex justify-between gap-3">
-              <span>
+            <li key={i.key} className="flex gap-3">
+              {i.imageUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={i.imageUrl} alt="" className="size-14 shrink-0 rounded object-cover" />
+              ) : null}
+              <span className="flex-1">
                 {i.name} × {i.quantity}
                 <span className="block text-muted-foreground">{i.variantLabel}</span>
                 {i.customization ? <span className="block text-muted-foreground">“{i.customization.mainText}”</span> : null}
+                {buyNow ? (
+                  <QuantityInput value={i.quantity} onChange={setBuyNowQuantity} max={i.maxQuantity} className="mt-2" />
+                ) : null}
               </span>
               <span className="flex shrink-0 flex-col items-end">
                 <span className={i.originalUnitPrice ? "font-medium text-danger" : "font-medium"}>{formatMNT(i.unitPrice * i.quantity)}</span>
-                {i.originalUnitPrice && i.originalUnitPrice > i.unitPrice ? (
-                  <s className="text-[12px] text-muted-foreground">{formatMNT(i.originalUnitPrice * i.quantity)}</s>
-                ) : null}
+                {i.originalUnitPrice && i.originalUnitPrice > i.unitPrice ? <s className="text-[12px] text-muted-foreground">{formatMNT(i.originalUnitPrice * i.quantity)}</s> : null}
               </span>
             </li>
           ))}
         </ul>
+
+        {profile && profile.points > 0 ? (
+          <label className="flex cursor-pointer items-center gap-3 rounded border border-border-strong bg-background p-3 text-sm">
+            <input type="checkbox" checked={usePoints} onChange={(e) => setUsePoints(e.target.checked)} className="size-5 accent-foreground" />
+            <span className="flex-1">
+              <span className="font-medium">Оноо ашиглах</span>
+              <span className="block text-[13px] text-muted-foreground">Үлдэгдэл {profile.points} оноо = {formatMNT(profile.points)}</span>
+            </span>
+          </label>
+        ) : null}
+
         <dl className="flex flex-col gap-2 border-t border-border-strong pt-4 text-[15px]">
           <div className="flex justify-between">
-            <dt>Дэд дүн</dt>
+            <dt>Барааны дүн ({count} ш)</dt>
             <dd>{formatMNT(subtotal)}</dd>
-          </div>
-          <div className="flex justify-between">
-            <dt>Хүргэлт</dt>
-            <dd>{fee ? formatMNT(fee) : "Үнэгүй"}</dd>
           </div>
           {points ? (
             <div className="flex justify-between">
@@ -374,13 +481,118 @@ export function CheckoutForm({
               <dd>−{formatMNT(points)}</dd>
             </div>
           ) : null}
+          <div className="flex justify-between">
+            <dt>Хүргэлт</dt>
+            <dd>{method === "pickup" ? "Очиж авна" : undeliverable ? "хүргэлтгүй" : quote?.ok ? (fee ? `+${formatMNT(fee)}` : "Үнэгүй") : "Хаягаас хамаарна"}</dd>
+          </div>
           <div className="flex justify-between text-lg font-bold">
-            <dt>Нийт</dt>
+            <dt>{addressKnown ? "Нийт төлөх дүн" : "Хүргэлтгүй дүн"}</dt>
             <dd>{formatMNT(total)}</dd>
           </div>
         </dl>
-        <p className="text-[13px] text-muted-foreground">Эцсийн үнийг захиалга үүсэх үед дахин шалгана.</p>
+        {!addressKnown ? <p className="text-[13px] text-muted-foreground">Хаягаа оруулмагц хүргэлтийн төлбөр нэмэгдэж, эцсийн дүн гарна.</p> : null}
+        {newTotal != null ? (
+          <div className="rounded border border-warning bg-background p-3 text-sm">
+            <p className="font-semibold">Шинэ дүн: {formatMNT(newTotal)}</p>
+            <p className="text-muted-foreground">Үнэ өөрчлөгдсөн тул нийт дүн шинэчлэгдлээ. Зөвшөөрвөл доорх товчийг дарна уу.</p>
+          </div>
+        ) : null}
+
+        <Button type="submit" size="lg" block disabled={submitting || undeliverable} className="hidden lg:flex">
+          {submitLabel}
+        </Button>
+        <p className="text-center text-[12px] text-muted-foreground">
+          Захиалснаар{" "}
+          <Link href="/terms" target="_blank" className="underline">
+            үйлчилгээний нөхцөл
+          </Link>
+          ,{" "}
+          <Link href="/help#returns" target="_blank" className="underline">
+            буцаалтын нөхцөлийг
+          </Link>{" "}
+          зөвшөөрнө · Аюулгүй төлбөр · QPay
+        </p>
       </aside>
+
+      {/* Mobile pay pill */}
+      <div className="fixed inset-x-0 bottom-0 z-30 flex items-center gap-3 border-t bg-background p-3 lg:hidden">
+        <div className="flex flex-1 flex-col">
+          <span className="text-xs text-muted-foreground">{addressKnown ? "Нийт төлөх дүн" : "Хүргэлтгүй дүн"}</span>
+          <span className="font-bold">{formatMNT(newTotal ?? total)}</span>
+        </div>
+        <Button type="submit" size="lg" disabled={submitting || undeliverable}>
+          {undeliverable ? "Хүргэлтгүй" : submitting ? "Түр хүлээнэ үү…" : "Төлбөр төлөх"}
+        </Button>
+      </div>
     </form>
+  );
+}
+
+function validateAddressOk(a: ShipAddress) {
+  return !!a.city && !!a.district;
+}
+
+function Section({ n, title, children, ...rest }: { n: number; title: string; children: React.ReactNode; "data-section": string }) {
+  return (
+    <section className="flex scroll-mt-24 flex-col gap-4 rounded border p-5" {...rest}>
+      <h2 className="flex items-center gap-3 text-xl font-semibold">
+        <span className="flex size-7 items-center justify-center rounded-full bg-foreground text-sm text-background">{n}</span>
+        {title}
+      </h2>
+      {children}
+    </section>
+  );
+}
+
+function MethodCard({ active, onClick, icon, label }: { active: boolean; onClick: () => void; icon: React.ReactNode; label: string }) {
+  return (
+    <button
+      type="button"
+      role="radio"
+      aria-checked={active}
+      onClick={onClick}
+      className={cn("flex min-h-14 items-center gap-3 rounded border px-4 text-left text-[15px] font-medium", active ? "border-foreground ring-1 ring-foreground" : "border-border-strong")}
+    >
+      {icon}
+      {label}
+    </button>
+  );
+}
+
+function AddressCard({
+  active,
+  onClick,
+  title,
+  detail,
+  isDefault,
+  badge,
+}: {
+  active: boolean;
+  onClick: () => void;
+  title: string;
+  detail: string;
+  isDefault?: boolean;
+  badge?: string;
+}) {
+  return (
+    <button
+      type="button"
+      role="radio"
+      aria-checked={active}
+      onClick={onClick}
+      className={cn("flex items-start gap-3 rounded border p-4 text-left", active ? "border-foreground ring-1 ring-foreground" : "border-border-strong")}
+    >
+      <span className={cn("mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full border", active ? "border-foreground bg-foreground text-background" : "border-border-strong")}>
+        {active ? <Check className="size-3" aria-hidden /> : null}
+      </span>
+      <span className="flex flex-col text-[15px]">
+        <span className="font-medium">
+          {title}
+          {isDefault ? <span className="ml-2 rounded bg-foreground px-1.5 py-0.5 text-[11px] text-background">Үндсэн</span> : null}
+          {badge ? <span className="ml-2 rounded border px-1.5 py-0.5 text-[11px]">{badge}</span> : null}
+        </span>
+        {detail ? <span className="text-sm text-muted-foreground">{detail}</span> : null}
+      </span>
+    </button>
   );
 }

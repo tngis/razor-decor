@@ -3,42 +3,50 @@
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent } from "@/components/ui/sheet";
-import { CartLines } from "@/features/cart/cart-lines";
-import { cartTotals, useCart } from "@/features/cart/store";
+import { CartLines, CartSelectAll } from "@/features/cart/cart-lines";
+import { CheckoutButton } from "@/features/cart/cart-view";
+import { cartTotals, useCart, useSelectedItems } from "@/features/cart/store";
 import { useHydrated } from "@/features/cart/use-hydrated";
 import { formatMNT } from "@/lib/format";
 
 export function CartDrawer() {
   const hydrated = useHydrated();
-  const { items, drawerOpen, setDrawerOpen } = useCart();
-  const { subtotal } = cartTotals(items);
+  const items = useCart((s) => s.items);
+  const drawerOpen = useCart((s) => s.drawerOpen);
+  const setDrawerOpen = useCart((s) => s.setDrawerOpen);
+  const selected = useSelectedItems();
+  const { subtotal } = cartTotals(selected);
   const close = () => setDrawerOpen(false);
 
   return (
     <Sheet open={hydrated && drawerOpen} onOpenChange={setDrawerOpen}>
-      <SheetContent title="Сагс" side="right">
+      <SheetContent title={`Таны сагс (${items.length})`} side="right">
         {items.length === 0 ? (
           <div className="flex flex-col items-center gap-4 p-10 text-center">
             <p className="text-muted-foreground">Сагс хоосон байна.</p>
             <Button variant="outline" onClick={close} asChild>
-              <Link href="/products">Бүтээгдэхүүн үзэх</Link>
+              <Link href="/products">Бараа үзэх</Link>
             </Button>
           </div>
         ) : (
           <div className="flex h-full flex-col">
             <div className="flex-1 px-5">
+              <div className="border-b">
+                <CartSelectAll />
+              </div>
               <CartLines compact />
             </div>
             <div className="sticky bottom-0 flex flex-col gap-3 border-t bg-background p-5">
               <div className="flex justify-between text-base font-semibold">
-                <span>Дэд дүн</span>
+                <span>Барааны дүн</span>
                 <span>{formatMNT(subtotal)}</span>
               </div>
-              <Button size="lg" block asChild onClick={close}>
-                <Link href="/checkout">Захиалах</Link>
-              </Button>
-              <Button size="lg" variant="outline" block onClick={close}>
-                Худалдаа үргэлжлүүлэх
+              <p className="text-[13px] text-muted-foreground">
+                Хүргэлтийн төлбөр хаягийн байршлаас хамааран ялгаатай. Эцсийн дүнг захиалгын хуудаснаас харна уу.
+              </p>
+              <CheckoutButton disabled={!selected.length} onNavigate={close} />
+              <Button variant="ghost" block asChild onClick={close}>
+                <Link href="/cart">Сагс харах</Link>
               </Button>
             </div>
           </div>

@@ -16,6 +16,7 @@ import { VariantPicker } from "./variant-picker";
 export function ProductPurchase({ product, children }: { product: Product; children?: React.ReactNode }) {
   const router = useRouter();
   const add = useCart((s) => s.add);
+  const startBuyNow = useCart((s) => s.startBuyNow);
   const [selection, setSelection] = useState<Selection>(() => initialSelection(product));
   const [qty, setQty] = useState(1);
   const [tried, setTried] = useState(false);
@@ -42,7 +43,7 @@ export function ProductPurchase({ product, children }: { product: Product; child
   function addToCart(goToCheckout: boolean) {
     setTried(true);
     if (!variant || soldOut) return;
-    add({
+    const line = {
       productId: product.id,
       slug: product.slug,
       name: product.name,
@@ -54,11 +55,12 @@ export function ProductPurchase({ product, children }: { product: Product; child
       imageUrl: variant.imageUrl ?? product.images[0]?.url ?? null,
       quantity: qty,
       maxQuantity: variant.available,
-    });
+    };
     if (goToCheckout) {
-      useCart.getState().setDrawerOpen(false);
+      // Buy now goes around the cart (Vonscent): only this line is ordered.
+      startBuyNow(line);
       router.push("/checkout");
-    }
+    } else add(line);
   }
 
   const cta = (
@@ -131,7 +133,7 @@ export function ProductPurchase({ product, children }: { product: Product; child
         ) : null}
 
         <div className="flex flex-col gap-3">
-          <QuantityInput value={qty} onChange={setQty} max={variant?.available || 99} />
+          <QuantityInput value={qty} onChange={setQty} max={variant?.available || 99} className="self-start" />
           {tried && missing.length ? (
             <p className="text-sm text-danger">Сагслахын өмнө {missing.join(", ").toLowerCase()}-аа сонгоно уу</p>
           ) : null}
@@ -142,7 +144,7 @@ export function ProductPurchase({ product, children }: { product: Product; child
       </div>
 
       {/* Mobile: sticky buy bar */}
-      <div className="fixed inset-x-0 bottom-0 z-30 flex gap-3 border-t bg-background p-3 sm:hidden">{cta}</div>
+      <div className="fixed inset-x-0 bottom-0 z-30 flex gap-3 border-t bg-background p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:hidden">{cta}</div>
     </div>
   );
 }

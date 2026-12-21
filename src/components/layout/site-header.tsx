@@ -3,16 +3,11 @@ import { Suspense } from "react";
 import { Container } from "@/components/ui/misc";
 import type { Category } from "@/types/domain";
 import { HeaderActions } from "./header-actions";
+import { Logo } from "./logo";
 import { MobileNav } from "./mobile-nav";
 import { SearchBox } from "./search-box";
 
-export function Logo({ className = "" }: { className?: string }) {
-  return (
-    <Link href="/" className={`font-display text-[22px] font-bold tracking-[0.06em] sm:text-2xl ${className}`}>
-      RAZOR DECOR
-    </Link>
-  );
-}
+export { Logo };
 
 export function SiteHeader({ categories }: { categories: Category[] }) {
   return (

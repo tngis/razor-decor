@@ -7,6 +7,7 @@ import { Pager } from "@/features/admin/customers/pager";
 import { CUSTOMERS_PER_PAGE, getCustomers } from "@/features/admin/customers/queries";
 import { requireRole } from "@/lib/auth";
 import { formatDate, formatMNT } from "@/lib/format";
+import { CardStats, DesktopTable, ListEmpty, MobileCard, MobileCards } from "@/features/admin/ui/responsive-list";
 import type { Role } from "@/types/domain";
 
 export const metadata = { title: "Харилцагч" };
@@ -42,28 +43,28 @@ export default async function AdminCustomersPage({ searchParams }: PageProps<"/a
         <span className="text-muted-foreground">{total} бүртгэл</span>
       </div>
 
-      <form method="get" action="/admin/customers" className="flex flex-wrap items-end gap-3">
-        <Input name="q" defaultValue={q} placeholder="Утас, нэр, имэйлээр хайх" className="max-w-xs" aria-label="Харилцагч хайх" />
-        <Select name="role" defaultValue={role ?? ""} className="w-44" aria-label="Эрх">
+      <form method="get" action="/admin/customers" className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-end sm:gap-3">
+        <Input name="q" defaultValue={q} placeholder="Утас, нэр, имэйлээр хайх" className="col-span-2 sm:max-w-xs" aria-label="Харилцагч хайх" />
+        <Select name="role" defaultValue={role ?? ""} className="sm:w-44" aria-label="Эрх">
           <option value="">Бүх эрх</option>
           {ROLES.map((r) => (
             <option key={r} value={r}>{ROLE_LABEL[r]}</option>
           ))}
         </Select>
-        <Select name="sort" defaultValue={sort} className="w-56" aria-label="Эрэмбэ">
+        <Select name="sort" defaultValue={sort} className="sm:w-56" aria-label="Эрэмбэ">
           {(Object.keys(CUSTOMER_SORTS) as CustomerSort[]).map((s) => (
             <option key={s} value={s}>{CUSTOMER_SORTS[s]}</option>
           ))}
         </Select>
         <Button type="submit">Шүүх</Button>
         {q || role || sort !== "recent" ? (
-          <Link href="/admin/customers" className="text-sm underline underline-offset-4">Цэвэрлэх</Link>
+          <Link href="/admin/customers" className="flex min-h-11 items-center text-sm underline underline-offset-4">Цэвэрлэх</Link>
         ) : null}
       </form>
 
       {error ? <p role="alert" className="rounded bg-danger/10 p-4 text-sm text-danger">Ачаалж чадсангүй: {error}</p> : null}
 
-      <div className="overflow-x-auto rounded border">
+      <DesktopTable>
         <table className="w-full text-sm">
           <thead className="bg-muted text-left">
             <tr>
@@ -99,10 +100,35 @@ export default async function AdminCustomersPage({ searchParams }: PageProps<"/a
             ))}
           </tbody>
         </table>
-        {!rows.length && !error ? (
-          <p className="p-6 text-center text-muted-foreground">{q || role ? "Хайлтад тохирох харилцагч алга" : "Харилцагч алга"}</p>
-        ) : null}
-      </div>
+      </DesktopTable>
+
+      <MobileCards label="Харилцагчийн жагсаалт">
+        {rows.map((c) => (
+          <MobileCard key={c.id}>
+            <Link href={`/admin/customers/${c.id}`} className="flex flex-col gap-3">
+              <span className="flex items-start justify-between gap-3">
+                <span className="min-w-0">
+                  <span className="block truncate font-semibold">{c.fullName || "Нэргүй"}</span>
+                  <span className="block text-muted-foreground">{c.phone ?? "—"}</span>
+                  {c.email ? <span className="block truncate text-xs text-muted-foreground">{c.email}</span> : null}
+                </span>
+                <Badge tone={ROLE_TONE[c.role]} className="shrink-0">{ROLE_LABEL[c.role]}</Badge>
+              </span>
+              <CardStats
+                items={[
+                  { label: "Захиалга", value: c.orderCount !== c.paidOrderCount ? `${c.orderCount} (${c.paidOrderCount} төлсөн)` : c.orderCount },
+                  { label: "Худалдан авалт", value: <span className="font-semibold">{formatMNT(c.paidTotal)}</span> },
+                  { label: "Оноо", value: formatPoints(c.pointsBalance) },
+                ]}
+              />
+              <span className="text-xs text-muted-foreground">
+                Сүүлийн захиалга {c.lastOrderAt ? formatDate(c.lastOrderAt) : "—"} · Бүртгүүлсэн {formatDate(c.createdAt)}
+              </span>
+            </Link>
+          </MobileCard>
+        ))}
+      </MobileCards>
+      {!rows.length && !error ? <ListEmpty>{q || role ? "Хайлтад тохирох харилцагч алга" : "Харилцагч алга"}</ListEmpty> : null}
 
       <Pager page={page} perPage={CUSTOMERS_PER_PAGE} total={total} href={href} />
     </div>

@@ -67,16 +67,16 @@ function CategoriesBlock({ title, categories }: { title: string; categories: Cat
   return (
     <Container className="pt-14 md:pt-16">
       <h2 className="mb-6 text-[28px] font-semibold md:text-[33px]">{title}</h2>
-      <div className="grid gap-5 sm:grid-cols-3">
+      <div className="-mx-4 flex snap-x snap-mandatory scroll-px-4 gap-3 overflow-x-auto px-4 pb-2 [scrollbar-width:none] sm:mx-0 sm:grid sm:grid-cols-3 sm:gap-5 sm:overflow-visible sm:px-0 sm:pb-0">
         {categories.map((c) => (
-          <Link key={c.slug} href={`/category/${c.slug}`} className="group flex flex-col gap-3.5">
+          <Link key={c.slug} href={`/category/${c.slug}`} className="group flex w-[72%] shrink-0 snap-start flex-col gap-3 sm:w-auto sm:gap-3.5">
             {c.imageUrl ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img src={c.imageUrl} alt="" className="aspect-[3/2] w-full rounded object-cover" />
             ) : (
               <PicturePlaceholder label="Ангиллын зураг" className="aspect-[3/2] w-full group-hover:bg-border" />
             )}
-            <span className="flex items-center justify-between text-lg font-semibold">
+            <span className="flex items-center justify-between text-base font-semibold sm:text-lg">
               {c.name} <ArrowRight className="size-5" aria-hidden />
             </span>
           </Link>
@@ -124,7 +124,7 @@ function FactoryBanner({ title }: { title: string }) {
 function CncPromo({ title }: { title: string }) {
   return (
     <Container className="pt-14 md:pt-16">
-      <div className="flex flex-wrap items-center justify-between gap-6 rounded bg-muted p-8 md:p-12">
+      <div className="flex flex-wrap items-center justify-between gap-6 rounded bg-muted p-6 sm:p-8 md:p-12">
         <div className="max-w-xl">
           <h2 className="text-[28px] font-semibold md:text-[33px]">{title}</h2>
           <p className="mt-2.5 leading-relaxed text-subtle-foreground">
@@ -132,7 +132,7 @@ function CncPromo({ title }: { title: string }) {
             хүлээн авна.
           </p>
         </div>
-        <Button size="lg" asChild>
+        <Button size="lg" asChild className="w-full sm:w-auto">
           <Link href="/cnc">Үнийн санал авах</Link>
         </Button>
       </div>

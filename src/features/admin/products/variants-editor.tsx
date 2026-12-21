@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { Plus, Trash2, Wand2, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -54,17 +54,27 @@ export function VariantsEditor({
   initialOptions,
   initialVariants,
   images,
+  onChange,
 }: {
   productId: string;
   productSlug: string;
   initialOptions: EditorOption[];
   initialVariants: EditorVariant[];
   images: { url: string; alt: string | null }[];
+  /** Embedded in the new-product form: no own save button, every change is reported here instead. */
+  onChange?: (options: EditorOption[], variants: EditorVariant[]) => void;
 }) {
   const [pending, start] = useTransition();
   const [options, setOptions] = useState(initialOptions);
   const [variants, setVariants] = useState(initialVariants);
   const [dirty, setDirty] = useState(false);
+  const onChangeRef = useRef(onChange);
+  useEffect(() => {
+    onChangeRef.current = onChange;
+  });
+  useEffect(() => {
+    onChangeRef.current?.(options, variants);
+  }, [options, variants]);
   const skuBase = productSlug.slice(0, 24);
 
   const updOptions = (next: EditorOption[]) => {
@@ -371,10 +381,12 @@ export function VariantsEditor({
         ) : null}
       </section>
 
-      <div className="flex items-center gap-3">
-        <Button type="button" onClick={save} disabled={pending}>{pending ? "Хадгалж байна…" : "Сонголт, variant хадгалах"}</Button>
-        {dirty ? <span className="text-sm text-warning">Хадгалаагүй өөрчлөлт байна</span> : null}
-      </div>
+      {onChange ? null : (
+        <div className="flex items-center gap-3">
+          <Button type="button" onClick={save} disabled={pending}>{pending ? "Хадгалж байна…" : "Сонголт, variant хадгалах"}</Button>
+          {dirty ? <span className="text-sm text-warning">Хадгалаагүй өөрчлөлт байна</span> : null}
+        </div>
+      )}
     </div>
   );
 }

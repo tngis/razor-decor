@@ -9,7 +9,7 @@ import { faqItemSchema } from "./schema";
 
 type Result = { ok: true } | { error: string };
 
-const idSchema = z.uuid();
+const idSchema = z.guid();
 const firstIssue = (e: z.ZodError) => e.issues[0]?.message ?? "Буруу утга";
 
 function revalidateFaq() {

@@ -13,31 +13,84 @@ import { notifyUser } from "@/features/notifications/server";
 import type { OrderStatus } from "@/types/domain";
 
 const STATUS_SMS: Partial<Record<OrderStatus, string>> = {
-  processing: "бэлтгэгдэж эхэллээ",
-  shipped: "хүргэлтэнд гарлаа",
+  shipped: "өнөөдөр хүргэлтэнд гарлаа. Утсаа ойрхон байлгаарай.",
   delivered: "хүргэгдлээ. Үнэлгээ өгөөрэй!",
+  cancelled: "цуцлагдлаа. Төлбөр буцаалтын талаар бид тантай холбогдоно.",
 };
+
+/** Forward steps that tell the customer something; undo steps (e.g. «Хүргэлтээс буцаасан») stay silent. */
+function shouldNotify(from: OrderStatus, to: OrderStatus): boolean {
+  if (to === "shipped") return from === "processing" || from === "paid";
+  if (to === "delivered") return from === "shipped";
+  if (to === "cancelled") return from !== "pending_payment";
+  return false;
+}
 
 export async function setOrderStatus(orderId: string, status: OrderStatus, note?: string) {
   await requireRole(["operator", "super_admin"]);
+  if (!z.guid().safeParse(orderId).success) return { error: "Буруу захиалга" };
   const supabase = await createClient();
-  const { error } = await supabase.rpc("staff_set_order_status", { p_order_id: orderId, p_status: status, p_note: note ?? null });
-  if (error) return { error: error.message };
-  const msg = STATUS_SMS[status];
-  const notice = orderNotification({ id: orderId, number: "" }, status);
-  if (msg || notice) {
-    const { data: o } = await supabase.from("orders").select("number, phone, user_id").eq("id", orderId).single();
-    if (o && msg) await sendSms(o.phone, `Razor Decor: ${o.number} захиалга ${msg}`).catch((e) => console.error(e));
-    const n = o?.user_id ? orderNotification({ id: orderId, number: o.number }, status) : null;
-    if (o?.user_id && n) await notifyUser(o.user_id, n);
+  const { data: before } = await supabase.from("orders").select("status, number, phone, user_id").eq("id", orderId).single();
+  if (!before) return { error: "Захиалга олдсонгүй" };
+  const { error } = await supabase.rpc("staff_set_order_status", { p_order_id: orderId, p_status: status, p_note: note?.trim() || null });
+  if (error) return { error: orderStatusError(error.message) };
+  if (shouldNotify(before.status, status)) {
+    const msg = STATUS_SMS[status];
+    if (msg) await sendSms(before.phone, `Razor Decor: ${before.number} захиалга ${msg}`).catch((e) => console.error(e));
+    const n = before.user_id ? orderNotification({ id: orderId, number: before.number }, status) : null;
+    if (before.user_id && n) await notifyUser(before.user_id, n);
   }
   revalidatePath("/admin/orders");
   revalidatePath(`/admin/orders/${orderId}`);
   return { ok: true };
 }
 
+function orderStatusError(message: string) {
+  const code = message.split(":")[0];
+  const map: Record<string, string> = {
+    INVALID_TRANSITION: "Энэ төлөвөөс тэр төлөв рүү шилжих боломжгүй",
+    USE_PAYMENT_FLOW: "Төлбөрийн төлөвийг QPay эсвэл «Төлсөн гэж тэмдэглэх»-ээр өөрчилнө",
+    ORDER_NOT_FOUND: "Захиалга олдсонгүй",
+    FORBIDDEN: "Эрх хүрэхгүй",
+  };
+  return map[code] ?? "Төлөв өөрчилж чадсангүй";
+}
+
+const noteSchema = z.object({ orderId: z.guid(), note: z.string().max(2000) });
+
+/** One internal note per order (staff only); an empty note deletes it. */
+export async function saveOrderAdminNote(orderId: string, note: string) {
+  const profile = await requireRole(["operator", "super_admin"]);
+  const parsed = noteSchema.safeParse({ orderId, note });
+  if (!parsed.success) return { error: "Тэмдэглэл 2000 тэмдэгтээс хэтэрсэн байна" };
+  const supabase = await createClient();
+  const text = parsed.data.note.trim();
+  const { error } = text
+    ? await supabase.from("order_admin_notes").upsert({ order_id: orderId, note: text, updated_at: new Date().toISOString(), updated_by: profile.id })
+    : await supabase.from("order_admin_notes").delete().eq("order_id", orderId);
+  if (error) return { error: "Хадгалж чадсангүй" };
+  revalidatePath(`/admin/orders/${orderId}`);
+  return { ok: true };
+}
+
+/** Manual payment (bank transfer, cash): the same mark_order_paid() QPay uses. */
+export async function markOrderPaidManually(orderId: string) {
+  await requireRole(["operator", "super_admin"]);
+  if (!z.guid().safeParse(orderId).success) return { error: "Буруу захиалга" };
+  const db = createAdminClient();
+  const { data: o } = await db.from("orders").select("status, number, phone, user_id").eq("id", orderId).single();
+  if (!o) return { error: "Захиалга олдсонгүй" };
+  if (o.status === "cancelled") return { error: "Цуцлагдсан захиалгыг төлсөн болгох боломжгүй" };
+  const { data: ok, error } = await db.rpc("mark_order_paid", { p_order_id: orderId });
+  if (error || !ok) return { error: "Төлсөн гэж тэмдэглэж чадсангүй" };
+  await db.from("order_events").update({ note: "Гараар төлсөн гэж тэмдэглэв" }).eq("order_id", orderId).eq("status", "paid").is("note", null);
+  revalidatePath("/admin/orders");
+  revalidatePath(`/admin/orders/${orderId}`);
+  return { ok: true };
+}
+
 const quoteSchema = z.object({
-  id: z.uuid(),
+  id: z.guid(),
   amount: z.coerce.number().int().positive(),
   leadDays: z.coerce.number().int().positive().max(365),
   validDays: z.coerce.number().int().positive().max(60).default(7),

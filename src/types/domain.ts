@@ -85,7 +85,6 @@ export type CncStatus =
   | "rejected"
   | "quote_expired";
 
-export type DeliveryMethod = { code: string; label: string; fee: number; eta: string };
 
 export type PlateCustomization = {
   mainText: string;

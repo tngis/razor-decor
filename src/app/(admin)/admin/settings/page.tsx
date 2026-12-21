@@ -1,5 +1,9 @@
 import Link from "next/link";
-import { DeliveryMethodsForm, ReservationSettingsForm, StoreSettingsForm } from "@/features/admin/content/settings-forms";
+import { ReservationSettingsForm, StoreSettingsForm } from "@/features/admin/content/settings-forms";
+import { BlackoutEditor } from "@/features/admin/delivery/blackout-editor";
+import { ZoneEditor } from "@/features/admin/delivery/zone-editor";
+import { normalizeBlackout } from "@/lib/delivery";
+import { parseShipping } from "@/lib/geo/zone";
 import { requireRole } from "@/lib/auth";
 import { formatDateTime } from "@/lib/format";
 import { createClient } from "@/lib/supabase/server";
@@ -17,25 +21,10 @@ export default async function AdminSettingsPage() {
   const byKey = new Map((data ?? []).map((r) => [r.key as string, r as { key: string; value: unknown; updated_at: string }]));
 
   const store = obj(byKey.get("store")?.value);
-  const methodsRaw = byKey.get("delivery_methods")?.value;
-  const methods = (Array.isArray(methodsRaw) ? methodsRaw : []).map((m: Obj) => ({
-    code: str(m.code),
-    label: str(m.label),
-    fee: Number.isInteger(m.fee) ? (m.fee as number) : 0,
-    eta: str(m.eta),
-  }));
+  const shipping = parseShipping(byKey.get("shipping")?.value);
+  const blackout = normalizeBlackout(byKey.get("deliveryBlackout")?.value);
   const reservation = obj(byKey.get("reservation")?.value);
   const loyalty = byKey.get("loyalty");
-
-  // How many orders reference each configured code (those codes can't be renamed).
-  const usage = Object.fromEntries(
-    await Promise.all(
-      methods.map(async (m) => {
-        const { count } = await supabase.from("orders").select("id", { count: "exact", head: true }).eq("delivery_method", m.code);
-        return [m.code, count ?? 0] as const;
-      }),
-    ),
-  );
 
   const updated = (key: string) => {
     const at = byKey.get(key)?.updated_at;
@@ -51,8 +40,11 @@ export default async function AdminSettingsPage() {
       />
       {updated("store")}
 
-      <DeliveryMethodsForm initial={methods} usage={usage} />
-      {updated("delivery_methods")}
+      <ZoneEditor initial={shipping} />
+      {updated("shipping")}
+
+      <BlackoutEditor initial={blackout} />
+      {updated("deliveryBlackout")}
 
       <ReservationSettingsForm initial={{ ttl_minutes: Number.isInteger(reservation.ttl_minutes) ? (reservation.ttl_minutes as number) : 30 }} />
       {updated("reservation")}

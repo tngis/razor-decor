@@ -2,6 +2,7 @@ import { AnnouncementComposer } from "@/features/admin/notifications/composer";
 import { describeAudience, type StoredAudience } from "@/features/admin/notifications/schema";
 import { requireRole } from "@/lib/auth";
 import { formatDateTime } from "@/lib/format";
+import { DesktopTable, ListEmpty, MobileCard, MobileCards } from "@/features/admin/ui/responsive-list";
 import { createClient } from "@/lib/supabase/server";
 
 export const metadata = { title: "Сайт доторх мэдэгдэл" };
@@ -65,7 +66,7 @@ export default async function AdminNotificationsPage() {
               : "Түүх ачаалахад алдаа гарлаа."}
           </p>
         ) : null}
-        <div className="overflow-x-auto rounded border">
+        <DesktopTable>
           <table className="w-full text-sm">
             <thead className="bg-muted text-left">
               <tr>
@@ -90,8 +91,26 @@ export default async function AdminNotificationsPage() {
               ))}
             </tbody>
           </table>
-          {!rows.length && !error ? <p className="p-6 text-center text-muted-foreground">Одоогоор мэдэгдэл илгээгээгүй</p> : null}
-        </div>
+        </DesktopTable>
+        <MobileCards label="Илгээсэн түүх">
+          {rows.map((r) => (
+            <MobileCard key={r.id}>
+              <div>
+                <p className="font-semibold">{r.title}</p>
+                {r.body ? <p className="line-clamp-3 whitespace-pre-wrap text-muted-foreground">{r.body}</p> : null}
+                {r.href ? <p className="mt-1 break-all text-xs text-muted-foreground">{r.href}</p> : null}
+              </div>
+              <p className="text-xs text-muted-foreground">
+                {describeAudience(r.segment)} · {r.recipient_count} хүлээн авагч
+                <span className="block">
+                  {formatDateTime(r.created_at)}
+                  {r.created_by ? ` · ${authorName.get(r.created_by) ?? "—"}` : ""}
+                </span>
+              </p>
+            </MobileCard>
+          ))}
+        </MobileCards>
+        {!rows.length && !error ? <ListEmpty>Одоогоор мэдэгдэл илгээгээгүй</ListEmpty> : null}
       </section>
     </div>
   );

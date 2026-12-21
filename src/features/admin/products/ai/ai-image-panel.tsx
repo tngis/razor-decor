@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { Check, Loader2, Sparkles, Trash2, Wand2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -28,11 +28,14 @@ export function AiImagePanel({
   productId,
   productName,
   images,
+  draft,
 }: {
   productId: string;
   productName: string;
   /** Current product images (public URLs), usable as edit references. */
   images: { id: string; url: string }[];
+  /** New-product form: productId is the draft id; prompts use the live form values and picks go to onSaved. */
+  draft?: { context: AiProductContext; onSaved: (images: { path: string; url: string }[]) => void };
 }) {
   const [open, setOpen] = useState(false);
   const [status, setStatus] = useState<Status>(null);
@@ -52,6 +55,11 @@ export function AiImagePanel({
   const [saving, startSave] = useTransition();
 
   const editable = images.filter((i) => EDITABLE.test(i.url));
+  // Read inside the status effect without re-running it on every keystroke of the form.
+  const draftRef = useRef(draft);
+  useEffect(() => {
+    draftRef.current = draft;
+  });
 
   useEffect(() => {
     if (!open || status || loadError) return;
@@ -61,7 +69,7 @@ export function AiImagePanel({
       if ("error" in r) setLoadError(r.error);
       else {
         setStatus({ configured: r.configured, context: r.context });
-        setPrompt(buildAiPrompt("packshot", "generate", r.context));
+        setPrompt(buildAiPrompt("packshot", "generate", draftRef.current?.context ?? r.context));
       }
     });
     return () => {
@@ -76,7 +84,7 @@ export function AiImagePanel({
     return () => clearInterval(id);
   }, [generating]);
 
-  const ctx = status?.context ?? { name: productName, category: null, shortDescription: null };
+  const ctx = draft?.context ?? status?.context ?? { name: productName, category: null, shortDescription: null };
 
   function applyPreset(key: AiPresetKey, m: Mode = mode) {
     setPreset(key);
@@ -106,6 +114,7 @@ export function AiImagePanel({
         quality,
         n,
         transparent,
+        draft: Boolean(draft),
         ...(mode === "edit" && referenceUrl ? { referenceUrl } : {}),
       };
       const res = await fetch("/api/admin/ai/product-images", {
@@ -140,11 +149,12 @@ export function AiImagePanel({
     const paths = candidates.filter((c) => picked.has(c.path)).map((c) => c.path);
     if (!paths.length) return;
     startSave(async () => {
-      const r = await saveAiImages({ productId, paths, alt: productName });
+      const r = await saveAiImages({ productId, paths, alt: productName, draft: Boolean(draft) });
       if ("error" in r) {
         toast.error(r.error);
         return;
       }
+      draft?.onSaved(r.images);
       toast.success(`${r.saved} зураг бараанд нэмэгдлээ`);
       setCandidates((c) => c.filter((x) => !paths.includes(x.path)));
       setPicked(new Set());

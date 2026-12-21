@@ -14,7 +14,7 @@ type Result = { ok: true } | { error: string };
 // Reviews: publish / hide. Product rating aggregates are refreshed by trigger.
 // ---------------------------------------------------------------------------
 const reviewStatusSchema = z.object({
-  ids: z.array(z.uuid()).min(1).max(200),
+  ids: z.array(z.guid()).min(1).max(200),
   status: z.enum(["published", "hidden"]),
 });
 
@@ -39,7 +39,7 @@ export async function setReviewStatus(ids: string[], status: "published" | "hidd
 // ---------------------------------------------------------------------------
 const requestStatusSchema = z.object({
   kind: z.enum(["feedback", "custom_requests"]),
-  id: z.uuid(),
+  id: z.guid(),
   status: z.enum(["new", "contacted", "closed"]),
 });
 
@@ -64,7 +64,7 @@ const RETURN_TO = { approve: "approved", reject: "rejected", complete: "complete
 
 const returnSchema = z
   .object({
-    id: z.uuid(),
+    id: z.guid(),
     action: z.enum(["approve", "reject", "complete"]),
     note: z.string().trim().max(1000).optional(),
   })

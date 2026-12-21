@@ -1,7 +1,7 @@
 "use client";
 
 import { ShoppingBag } from "lucide-react";
-import { cartTotals, useCart } from "@/features/cart/store";
+import { useCart } from "@/features/cart/store";
 import { useHydrated } from "@/features/cart/use-hydrated";
 import { useSession } from "@/features/auth/use-session";
 import { ProfileMenu } from "@/features/account/components/profile-menu";
@@ -12,7 +12,8 @@ export function HeaderActions() {
   const items = useCart((s) => s.items);
   const setDrawerOpen = useCart((s) => s.setDrawerOpen);
   const { user } = useSession();
-  const count = hydrated ? cartTotals(items).count : 0;
+  // Lines, not units (Vonscent): the drawer title shows the same number.
+  const count = hydrated ? items.length : 0;
 
   return (
     <div className="ml-auto flex items-center gap-1 md:ml-0">

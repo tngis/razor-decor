@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import { AI_CANDIDATE_BUCKET, aiCandidatePrefix, aiGenerateSchema, type AiCandidate } from "@/features/admin/products/ai/presets";
 import { AiImageError, editImage, generateImages, isImageAiConfigured } from "@/lib/ai/openai-images";
-import { takeRateLimit } from "@/lib/ai/rate-limit";
+import { takeRateLimit } from "@/lib/rate-limit";
 import { jsonError, parseJson } from "@/lib/api";
 import { getProfile, isStaff } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -55,19 +55,24 @@ export async function POST(req: Request) {
 
   const db = createAdminClient();
   const { data: product } = await db.from("products").select("id").eq("id", input.productId).maybeSingle();
-  if (!product) return jsonError("Бараа олдсонгүй", 404);
+  // Draft mode is for the new-product form only: once the row exists, the normal checks apply.
+  if (input.draft ? product : !product) return jsonError(input.draft ? "Бараа аль хэдийн үүссэн байна" : "Бараа олдсонгүй", input.draft ? 409 : 404);
 
   try {
     let images;
     if (input.mode === "edit") {
       // The reference must be one of THIS product's images; read it from storage, never fetch arbitrary URLs.
-      const { data: owned } = await db
-        .from("product_images")
-        .select("id")
-        .eq("product_id", input.productId)
-        .eq("url", input.referenceUrl!)
-        .maybeSingle();
-      const path = owned ? productImagePath(input.referenceUrl!) : null;
+      // A draft has no rows yet, so its uploads are recognised by their products/<draftId>/ folder.
+      const refPath = productImagePath(input.referenceUrl!);
+      const { data: owned } = input.draft
+        ? { data: refPath?.startsWith(`products/${input.productId}/`) && !refPath.includes("..") ? { id: input.productId } : null }
+        : await db
+            .from("product_images")
+            .select("id")
+            .eq("product_id", input.productId)
+            .eq("url", input.referenceUrl!)
+            .maybeSingle();
+      const path = owned ? refPath : null;
       if (!path) return jsonError("Лавлах зураг энэ барааных биш байна", 422);
       const ext = path.split(".").pop()?.toLowerCase() ?? "";
       const type = EDIT_TYPES[ext];

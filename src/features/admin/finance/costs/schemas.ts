@@ -32,7 +32,7 @@ const day = z
   .refine((v) => !Number.isNaN(Date.parse(`${v}T00:00:00Z`)) && new Date(`${v}T00:00:00Z`).toISOString().startsWith(v), "Огноо буруу байна");
 
 export const costSchema = z.object({
-  id: z.uuid().optional(),
+  id: z.guid().optional(),
   date: day,
   categoryId: z.uuid("Ангилал сонгоно уу"),
   amount: z
@@ -50,7 +50,7 @@ export const costSchema = z.object({
 export type CostInput = z.infer<typeof costSchema>;
 
 export const categorySchema = z.object({
-  id: z.uuid().optional(),
+  id: z.guid().optional(),
   name: z.string().trim().min(1, "Нэр оруулна уу").max(80, "80 тэмдэгтээс ихгүй"),
   code: z
     .string()
@@ -64,7 +64,7 @@ export const categorySchema = z.object({
 export type CategoryInput = z.infer<typeof categorySchema>;
 
 export const unitCostSchema = z.object({
-  variantId: z.uuid(),
+  variantId: z.guid(),
   /** null clears the unit cost. */
   costPrice: z.number().int().min(0).max(MAX_COST_AMOUNT).nullable(),
 });

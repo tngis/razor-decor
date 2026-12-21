@@ -4,6 +4,7 @@ import { isOneOf, RETURN_STATUS_LABEL, RETURN_STATUS_TONE, RETURN_STATUSES, type
 import { requireRole } from "@/lib/auth";
 import { formatDateTime } from "@/lib/format";
 import { createClient } from "@/lib/supabase/server";
+import { DesktopTable, ListEmpty, MobileCard, MobileCards } from "@/features/admin/ui/responsive-list";
 import { cn } from "@/lib/utils";
 
 export const metadata = { title: "Буцаалт" };
@@ -33,18 +34,18 @@ export default async function AdminReturnsPage({ searchParams }: PageProps<"/adm
         <h1 className="text-3xl font-bold">Буцаалт</h1>
         {pendingCount ? <Badge tone="warning">{pendingCount} хүлээгдэж буй</Badge> : null}
       </div>
-      <nav className="flex flex-wrap gap-2" aria-label="Төлөв">
+      <nav className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1 sm:flex-wrap" aria-label="Төлөв">
         {([undefined, ...RETURN_STATUSES] as (ReturnStatus | undefined)[]).map((s) => (
           <Link
             key={s ?? "all"}
             href={s ? `/admin/returns?status=${s}` : "/admin/returns"}
-            className={cn("rounded-full border px-3 py-1.5 text-sm", status === s ? "border-foreground bg-foreground text-background" : "border-border-strong")}
+            className={cn("shrink-0 whitespace-nowrap rounded-full border px-3 py-1.5 text-sm", status === s ? "border-foreground bg-foreground text-background" : "border-border-strong")}
           >
             {s ? RETURN_STATUS_LABEL[s] : "Бүгд"}
           </Link>
         ))}
       </nav>
-      <div className="overflow-x-auto rounded border">
+      <DesktopTable>
         <table className="w-full text-sm">
           <thead className="bg-muted text-left">
             <tr>{["Огноо", "Захиалга", "Харилцагч", "Бараа", "Шалтгаан", "Төлөв"].map((h) => <th key={h} className="whitespace-nowrap px-4 py-3 font-semibold">{h}</th>)}</tr>
@@ -70,8 +71,35 @@ export default async function AdminReturnsPage({ searchParams }: PageProps<"/adm
             })}
           </tbody>
         </table>
-        {!data?.length ? <p className="p-6 text-center text-muted-foreground">Буцаалтын хүсэлт алга</p> : null}
-      </div>
+      </DesktopTable>
+      <MobileCards label="Буцаалтын хүсэлтүүд">
+        {(data ?? []).map((r) => {
+          const o = r.orders as unknown as OrderEmbed;
+          const st = r.status as ReturnStatus;
+          return (
+            <MobileCard key={r.id}>
+              <Link href={`/admin/returns/${r.id}`} className="flex flex-col gap-2">
+                <span className="flex items-center justify-between gap-3">
+                  <span className="font-mono font-semibold">{o?.number ?? "—"}</span>
+                  <Badge tone={RETURN_STATUS_TONE[st]}>{RETURN_STATUS_LABEL[st]}</Badge>
+                </span>
+                <span className="flex items-start justify-between gap-3">
+                  <span className="min-w-0">
+                    <span className="block truncate">{o?.customer_name ?? "—"}</span>
+                    <span className="block text-xs text-muted-foreground">{o?.phone}</span>
+                  </span>
+                  <span className="shrink-0 text-right text-xs text-muted-foreground">
+                    {formatDateTime(r.created_at)}
+                    <span className="block">{(r.item_ids as string[]).length} бараа</span>
+                  </span>
+                </span>
+                <span className="line-clamp-2 text-muted-foreground">{r.reason}</span>
+              </Link>
+            </MobileCard>
+          );
+        })}
+      </MobileCards>
+      {!data?.length ? <ListEmpty>Буцаалтын хүсэлт алга</ListEmpty> : null}
     </div>
   );
 }

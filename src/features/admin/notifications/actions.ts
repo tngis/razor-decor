@@ -28,7 +28,7 @@ export async function previewAnnouncement(input: Audience) {
 }
 
 const sendSchema = announcementSchema.extend({
-  id: z.uuid(),
+  id: z.guid(),
   expectedCount: z.number().int().min(1),
   confirmed: z.literal(true),
 });

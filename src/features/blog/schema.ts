@@ -10,7 +10,7 @@ export const blogStatusSchema = z.enum(["draft", "published"]);
 export type BlogStatus = z.infer<typeof blogStatusSchema>;
 
 export const blogPostSchema = z.object({
-  id: z.uuid().optional(),
+  id: z.guid().optional(),
   title: z.string().trim().min(1, "Гарчиг оруулна уу").max(200, "200 тэмдэгтээс ихгүй"),
   slug: z.string().trim().min(1, "Slug оруулна уу").max(100, "100 тэмдэгтээс ихгүй").regex(SLUG_RE, "Зөвхөн жижиг латин үсэг, тоо, “-”"),
   excerpt: z.string().trim().max(500, "500 тэмдэгтээс ихгүй"),

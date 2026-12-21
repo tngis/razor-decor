@@ -1,6 +1,7 @@
 import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
+import type { StoredShipping } from "@/features/checkout/address";
 import type { CncStatus, OrderStatus, PlateCustomization } from "@/types/domain";
 
 export type OrderView = {
@@ -9,8 +10,14 @@ export type OrderView = {
   status: OrderStatus;
   customerName: string;
   phone: string;
-  shippingAddress: { province?: string; district?: string; detail?: string; note?: string; pickup?: boolean };
+  shippingAddress: StoredShipping;
   deliveryMethod: string;
+  deliverOn: string | null;
+  shipZone: string | null;
+  note: string | null;
+  email: string | null;
+  preparedAt: string | null;
+  cancelledAt: string | null;
   deliveryFee: number;
   subtotal: number;
   pointsUsed: number;
@@ -38,8 +45,8 @@ export async function getOrderView(id: string): Promise<OrderView | null> {
   const { data: o } = await createAdminClient()
     .from("orders")
     .select(
-      `id, number, status, customer_name, phone, shipping_address, delivery_method, delivery_fee, subtotal,
-       points_used, points_earned, total, created_at, paid_at, user_id,
+      `id, number, status, customer_name, phone, email, shipping_address, delivery_method, delivery_fee, subtotal,
+       points_used, points_earned, total, created_at, paid_at, user_id, deliver_on, ship_zone, note, prepared_at, cancelled_at,
        items:order_items(id, product_id, product_name, variant_label, image_url, unit_price, quantity, line_total, customization),
        events:order_events(status, note, created_at)`,
     )
@@ -56,6 +63,12 @@ export async function getOrderView(id: string): Promise<OrderView | null> {
     phone: o.phone,
     shippingAddress: o.shipping_address ?? {},
     deliveryMethod: o.delivery_method,
+    deliverOn: o.deliver_on,
+    shipZone: o.ship_zone,
+    note: o.note,
+    email: o.email,
+    preparedAt: o.prepared_at,
+    cancelledAt: o.cancelled_at,
     deliveryFee: o.delivery_fee,
     subtotal: o.subtotal,
     pointsUsed: o.points_used,
@@ -81,21 +94,40 @@ export async function getOrderView(id: string): Promise<OrderView | null> {
   };
 }
 
-export type OrderSummary = { id: string; number: string; status: OrderStatus; total: number; createdAt: string; thumbs: (string | null)[]; itemCount: number };
+export type OrderSummary = {
+  id: string;
+  number: string;
+  status: OrderStatus;
+  total: number;
+  createdAt: string;
+  deliverOn: string | null;
+  deliveryMethod: string;
+  thumbs: (string | null)[];
+  itemCount: number;
+  lineCount: number;
+};
 
-/** The signed-in customer's orders (RLS-scoped). */
-export async function getMyOrders(status?: OrderStatus, limit = 50): Promise<OrderSummary[]> {
+export type MyOrdersTab = "all" | "active" | "delivered" | "cancelled";
+const TAB_STATUSES: Record<Exclude<MyOrdersTab, "all">, OrderStatus[]> = {
+  active: ["pending_payment", "paid", "processing", "shipped"],
+  delivered: ["delivered", "returned"],
+  cancelled: ["cancelled"],
+};
+
+/** The signed-in customer's orders. Unpaid orders that expired (cancelled, never paid) are hidden, as in Vonscent. */
+export async function getMyOrders(tab: MyOrdersTab = "all", limit = 50): Promise<OrderSummary[]> {
   const supabase = await createClient();
   const { data: auth } = await supabase.auth.getUser();
   if (!auth.user) return [];
   // Filter explicitly: staff RLS can read every order, but "my orders" must stay mine.
   let q = supabase
     .from("orders")
-    .select("id, number, status, total, created_at, items:order_items(image_url, quantity)")
+    .select("id, number, status, total, created_at, deliver_on, delivery_method, items:order_items(image_url, quantity)")
     .eq("user_id", auth.user.id)
+    .or("status.neq.cancelled,paid_at.not.is.null")
     .order("created_at", { ascending: false })
     .limit(limit);
-  if (status) q = q.eq("status", status);
+  if (tab !== "all") q = q.in("status", TAB_STATUSES[tab]);
   const { data } = await q;
   return (data ?? []).map((o) => ({
     id: o.id,
@@ -103,8 +135,11 @@ export async function getMyOrders(status?: OrderStatus, limit = 50): Promise<Ord
     status: o.status,
     total: o.total,
     createdAt: o.created_at,
-    thumbs: (o.items as { image_url: string | null }[]).slice(0, 3).map((i) => i.image_url),
+    deliverOn: o.deliver_on,
+    deliveryMethod: o.delivery_method,
+    thumbs: (o.items as { image_url: string | null }[]).slice(0, 4).map((i) => i.image_url),
     itemCount: (o.items as { quantity: number }[]).reduce((s, i) => s + i.quantity, 0),
+    lineCount: (o.items as unknown[]).length,
   }));
 }
 

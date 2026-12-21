@@ -1,60 +1,367 @@
+"use client";
+
+import { Saira_Stencil_One } from "next/font/google";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { cn } from "@/lib/utils";
 
-const COLORS: Record<string, { bg: string; fg: string; hole: string }> = {
-  Хар: { bg: "#111111", fg: "#FFFFFF", hole: "#5A5A56" },
-  Цагаан: { bg: "#FAFAF7", fg: "#111111", hole: "#B8B8B3" },
-  Ган: { bg: "linear-gradient(135deg,#E4E4E0,#B3B3AE 55%,#D9D9D5)", fg: "#141414", hole: "#7C7C77" },
-};
+/** The cut-out digits on the real plate are a bold stencil face. */
+const stencil = Saira_Stencil_One({
+  weight: "400",
+  subsets: ["latin"],
+  display: "swap",
+});
 
-/** Approximate plate preview, rendered from the same inputs the factory receives. */
+const FALLBACK_BG = "#0b0b0b";
+
+/** First hex colour in a swatch (a plain colour or a gradient). */
+function firstHex(swatch: string): string | null {
+  const m = swatch.match(/#([0-9a-f]{6}|[0-9a-f]{3})\b/i);
+  if (!m) return null;
+  const h = m[1].length === 3 ? [...m[1]].map((c) => c + c).join("") : m[1];
+  return `#${h}`;
+}
+
+function luminance(hex: string) {
+  const [r, g, b] = [1, 3, 5].map(
+    (i) => parseInt(hex.slice(i, i + 2), 16) / 255,
+  );
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+/** Plate face from the colour option's own swatch; whether it is a light face (for the frame and sheen). */
+export function plateFace(swatch: string | null | undefined) {
+  if (!swatch) return { bg: FALLBACK_BG, light: false };
+  const hex = firstHex(swatch);
+  return { bg: swatch, light: hex ? luminance(hex) > 0.55 : false };
+}
+
+/** «20 × 6 см» → 20/6. Falls back to the real plate's ~10:3. */
+export function plateAspect(size: string | undefined): number {
+  const nums =
+    (size ?? "")
+      .match(/\d+(?:[.,]\d+)?/g)
+      ?.map((n) => Number(n.replace(",", "."))) ?? [];
+  if (nums.length >= 2 && nums[0] > 0 && nums[1] > 0) {
+    const r = Math.max(nums[0], nums[1]) / Math.min(nums[0], nums[1]);
+    if (r >= 1.5 && r <= 6) return r;
+  }
+  return 10 / 3;
+}
+
+export const MAIN_PLACEHOLDER = "99112233";
+
+/** Frame width and side padding, in % of the plate's width. */
+const FRAME = 0.9;
+const PAD_X = 4.5;
+/** Average advance of a Saira Stencil glyph, in em (measured: digits ~0.63). */
+const GLYPH_WIDTH = 0.63;
+/** Room for descenders (g, y, _) and ascenders (d, l) in the top line. */
+const TOP_LEADING = 1.3;
+const NUMBER_LEADING = 1;
+
+/**
+ * Holographic (chameleon) film, as on the real plate: warm on the left edge,
+ * green-teal across the middle, blue to violet on the right. The film is three
+ * times wider than the text so sliding it shifts the colours; the violet end is
+ * what you see from the side.
+ */
+const HOLO =
+  "linear-gradient(100deg, #ff9a6b 0%, #ffd66e 10%, #7cf0a6 22%, #3fe0b8 32%, #3cc9de 42%, #5aa2ff 54%, #8f86ff 64%, #c08bff 74%, #ff8fd8 84%, #ff9a6b 100%)";
+
+const MAX_TILT = 14;
+
+/**
+ * Tilt and colour shift that follow the page: scrolling flicks the plate back
+ * or forward a few degrees and it springs flat again; a mouse over it tilts it
+ * like holding it in hand. The more it leans, the further the film slides
+ * towards violet. Written straight to CSS variables in a rAF loop that stops
+ * when the plate is at rest, so it costs nothing while idle and never
+ * re-renders React.
+ */
+function useHoloMotion(ref: React.RefObject<HTMLDivElement | null>) {
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+
+    let rx = 0;
+    let ry = 0;
+    let kickX = 0; // from scrolling
+    let pointer: { x: number; y: number } | null = null;
+    let lastY = window.scrollY;
+    let raf = 0;
+
+    const frame = () => {
+      raf = 0;
+      const y = window.scrollY;
+      const v = y - lastY;
+      lastY = y;
+      kickX = Math.max(-MAX_TILT, Math.min(MAX_TILT, kickX * 0.86 - v * 0.35));
+      const targetX = pointer ? pointer.y * -MAX_TILT * 0.7 + kickX : kickX;
+      const targetY = pointer ? pointer.x * MAX_TILT : Math.sin(y / 260) * 4;
+      rx += (targetX - rx) * 0.14;
+      ry += (targetY - ry) * 0.14;
+
+      const lean = Math.min(1, Math.hypot(rx, ry) / MAX_TILT);
+      // Base drift with the page, then slide towards violet as it leans.
+      const holo = 30 + Math.sin(y / 200) * 10 + ry * 1.2 + lean * 38;
+      el.style.setProperty("--rx", `${rx.toFixed(2)}deg`);
+      el.style.setProperty("--ry", `${ry.toFixed(2)}deg`);
+      el.style.setProperty("--holo", `${holo.toFixed(1)}%`);
+      el.style.setProperty("--sheen", `${(50 + ry * 3 - rx * 2).toFixed(1)}%`);
+      el.style.setProperty("--lean", lean.toFixed(3));
+
+      const moving =
+        Math.abs(v) > 0.1 ||
+        Math.abs(targetX - rx) > 0.05 ||
+        Math.abs(targetY - ry) > 0.05 ||
+        pointer;
+      if (moving) raf = requestAnimationFrame(frame);
+    };
+    const wake = () => {
+      if (!raf) raf = requestAnimationFrame(frame);
+    };
+    const onMove = (e: PointerEvent) => {
+      if (e.pointerType !== "mouse") return;
+      const b = el.getBoundingClientRect();
+      pointer = {
+        x: (e.clientX - b.left) / b.width - 0.5,
+        y: (e.clientY - b.top) / b.height - 0.5,
+      };
+      wake();
+    };
+    const onLeave = () => {
+      pointer = null;
+      wake();
+    };
+
+    window.addEventListener("scroll", wake, { passive: true });
+    el.addEventListener("pointermove", onMove);
+    el.addEventListener("pointerleave", onLeave);
+    wake();
+    return () => {
+      window.removeEventListener("scroll", wake);
+      el.removeEventListener("pointermove", onMove);
+      el.removeEventListener("pointerleave", onLeave);
+      if (raf) cancelAnimationFrame(raf);
+    };
+  }, [ref]);
+}
+
+/**
+ * The size above is an estimate from an average glyph; wide letters (W, M) run
+ * longer. After layout, measure the real width and shrink to fit, through a CSS
+ * variable so React's own style stays untouched. Everything is in cqw, so the
+ * ratio holds at any screen width; it is measured again once the font loads.
+ */
+function useShrinkToFit(
+  ref: React.RefObject<HTMLSpanElement | null>,
+  deps: unknown[],
+) {
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    let alive = true;
+    const measure = () => {
+      if (!alive) return;
+      const box = el.closest<HTMLElement>("[data-plate-face]");
+      const row = el.parentElement;
+      if (!box || !row) return;
+      el.style.setProperty("--shrink", "1");
+      const cs = getComputedStyle(box);
+      const logo = row.querySelector("img");
+      const logoW = logo
+        ? logo.getBoundingClientRect().width +
+          parseFloat(getComputedStyle(row).columnGap || "0")
+        : 0;
+      const room =
+        box.clientWidth -
+        parseFloat(cs.paddingLeft) -
+        parseFloat(cs.paddingRight) -
+        logoW;
+      const need = el.scrollWidth;
+      el.style.setProperty(
+        "--shrink",
+        need > room && need > 0 ? (room / need).toFixed(4) : "1",
+      );
+    };
+    measure();
+    void document.fonts?.ready.then(measure);
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, deps);
+}
+
+/**
+ * Approximate plate preview, rendered from the same inputs the factory
+ * receives: an optional top line (logo and/or short text, like an Instagram
+ * handle) above the big stencil-cut number. Empty fields show a faded sample so
+ * it is obvious what is still to be filled in.
+ */
 export function PlatePreview({
-  color,
+  swatch,
+  aspect = 10 / 3,
   mainText,
   subText,
   logoUrl,
-  layout = "left",
+  layout = "top",
   className,
 }: {
-  color?: string;
+  swatch?: string | null;
+  aspect?: number;
   mainText: string;
   subText?: string;
   logoUrl?: string | null;
+  /** «top»: logo in the top line before the text; «left»: logo beside the number. */
   layout?: "left" | "top";
   className?: string;
 }) {
-  const c = COLORS[color ?? "Хар"] ?? COLORS["Хар"];
-  const len = mainText.length;
-  const scale = (len <= 9 ? 1 : len <= 11 ? 0.84 : 0.7) * (logoUrl && layout === "left" ? 0.88 : 1);
+  const stage = useRef<HTMLDivElement>(null);
+  const numberRef = useRef<HTMLSpanElement>(null);
+  useHoloMotion(stage);
+
+  const face = plateFace(swatch);
+  const main = mainText.trim();
+  const shown = main || MAIN_PLACEHOLDER;
+  const sub = subText?.trim() ?? "";
+  const topLogo = logoUrl && layout === "top";
+  const sideLogo = logoUrl && layout === "left";
+  const hasTop = Boolean(sub || topLogo);
+
+  // Everything in cqw (1% of the plate's width). The number takes whatever the
+  // width and height leave after the frame and the top line, so it never runs
+  // into the frame whichever size or text length is chosen.
+  const innerH = 100 / aspect - 2 * FRAME;
+  const innerW = 100 - 2 * FRAME - 2 * PAD_X;
+  const topFont = hasTop ? Math.min(5.4, innerH * 0.17) : 0;
+  const topRow = topFont * TOP_LEADING;
+  const gap = hasTop ? innerH * 0.02 : 0;
+  const byHeight = (innerH * 0.94 - topRow - gap) / NUMBER_LEADING;
+  const byWidth =
+    (innerW * (sideLogo ? 0.78 : 1)) / (shown.length * GLYPH_WIDTH);
+  const fit = Math.max(4, Math.min(byHeight, byWidth));
+  useShrinkToFit(numberRef, [shown, fit, logoUrl, layout]);
+
+  const holoText: React.CSSProperties = {
+    backgroundImage: HOLO,
+    backgroundSize: "300% 100%",
+    backgroundPosition: "var(--holo, 30%) 50%",
+    WebkitBackgroundClip: "text",
+    backgroundClip: "text",
+    color: "transparent",
+  };
+
   return (
-    <div className={cn("flex aspect-square items-center justify-center rounded bg-muted p-6", className)}>
+    <div
+      className={cn(
+        "flex items-center justify-center rounded-lg bg-muted",
+        className,
+      )}
+    >
       <div
-        className="relative flex aspect-[10/3] w-full max-w-[560px] items-center justify-center rounded-md px-[6%] shadow-[0_12px_30px_rgba(0,0,0,0.25)]"
-        style={{ background: c.bg, color: c.fg, containerType: "inline-size" }}
-        role="img"
-        aria-label={`Хавтангийн preview: ${mainText || "бичвэргүй"}${subText ? `, ${subText}` : ""}`}
+        ref={stage}
+        className="w-full max-w-[560px]"
+        style={{ perspective: "900px" }}
       >
-        {[
-          "left-[3%] top-[10%]",
-          "right-[3%] top-[10%]",
-          "left-[3%] bottom-[10%]",
-          "right-[3%] bottom-[10%]",
-        ].map((pos) => (
-          <span key={pos} className={cn("absolute size-[2.2%] rounded-full", pos)} style={{ background: c.hole }} aria-hidden />
-        ))}
-        <div className={cn("flex items-center gap-[3cqw]", layout === "top" && logoUrl ? "flex-col gap-[1cqw]" : "")}>
-          {logoUrl ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={logoUrl} alt="" className={layout === "top" ? "h-[8cqw] w-auto" : "h-[14cqw] w-auto"} />
-          ) : null}
-          <div className="flex flex-col items-center leading-none">
-            <span className="font-display font-bold tracking-[0.04em]" style={{ fontSize: `${12 * scale}cqw` }}>
-              {mainText || "0000 0000"}
-            </span>
-            {subText ? (
-              <span className="mt-[1.4cqw] text-center font-medium" style={{ fontSize: "3.4cqw" }}>
-                {subText}
-              </span>
-            ) : null}
+        <div
+          className="relative rounded-[1.4cqw] shadow-[0_14px_30px_rgba(0,0,0,0.28)] will-change-transform"
+          style={{
+            containerType: "inline-size",
+            aspectRatio: aspect,
+            padding: `${FRAME}cqw`,
+            transform: "rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg))",
+            transformStyle: "preserve-3d",
+            // Braided edging of the real frame.
+            background: face.light
+              ? "repeating-linear-gradient(135deg,#cfcfca 0 1.5px,#e6e6e2 1.5px 3px)"
+              : "repeating-linear-gradient(135deg,#050505 0 1.5px,#2a2a28 1.5px 3px)",
+          }}
+          role="img"
+          aria-label={`Хавтангийн preview: ${main || "бичвэргүй"}${sub ? `, ${sub}` : ""}`}
+        >
+          <div
+            className="relative flex h-full w-full items-center justify-center overflow-hidden rounded-[0.9cqw]"
+            data-plate-face
+            style={{ background: face.bg, paddingInline: `${PAD_X}cqw` }}
+          >
+            {/* One block, centred, so the gaps left and right are always equal;
+                the top line starts where the number starts, as on the real plate. */}
+            <div
+              className="flex min-w-0 max-w-full flex-col items-start"
+              style={{ gap: `${gap}cqw` }}
+            >
+              {hasTop ? (
+                <div
+                  className="flex min-w-0 max-w-full items-center"
+                  style={{
+                    gap: `${topFont * 0.35}cqw`,
+                    height: `${topRow}cqw`,
+                  }}
+                >
+                  {topLogo ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={logoUrl}
+                      alt=""
+                      className="w-auto shrink-0 object-contain"
+                      style={{ height: `${topFont * 1.15}cqw` }}
+                    />
+                  ) : null}
+                  {sub ? (
+                    <span
+                      className="truncate font-sans font-bold"
+                      style={{
+                        ...holoText,
+                        fontSize: `${topFont}cqw`,
+                        lineHeight: TOP_LEADING,
+                      }}
+                    >
+                      {sub}
+                    </span>
+                  ) : null}
+                </div>
+              ) : null}
+
+              <div className="flex min-w-0 items-center gap-[2cqw]">
+                {sideLogo ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={logoUrl}
+                    alt=""
+                    className="w-auto shrink-0 object-contain"
+                    style={{ height: `${fit * 0.8}cqw` }}
+                  />
+                ) : null}
+                <span
+                  className={cn(
+                    stencil.className,
+                    "block whitespace-nowrap tracking-[0.01em] transition-opacity",
+                    !main && "opacity-35",
+                  )}
+                  ref={numberRef}
+                  style={{
+                    ...holoText,
+                    fontSize: `calc(${fit}cqw * var(--shrink, 1))`,
+                    lineHeight: NUMBER_LEADING,
+                  }}
+                >
+                  {shown}
+                </span>
+              </div>
+            </div>
+
+            {/* Light catching the film: a soft band that slides as the plate turns. */}
+            <span
+              aria-hidden
+              className="pointer-events-none absolute inset-0 mix-blend-screen"
+              style={{
+                background:
+                  "linear-gradient(105deg, transparent calc(var(--sheen, 50%) - 18%), rgba(255,255,255,0.10) var(--sheen, 50%), transparent calc(var(--sheen, 50%) + 18%))",
+                opacity: "calc(0.4 + var(--lean, 0) * 0.6)",
+              }}
+            />
           </div>
         </div>
       </div>

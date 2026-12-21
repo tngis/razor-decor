@@ -50,7 +50,7 @@ export async function createTag(input: { name: string; slug?: string }): Promise
 
 export async function updateTag(input: { id: string; name: string; slug?: string }): Promise<ActionResult> {
   await requireRole([...STAFF]);
-  const parsed = tagSchema.extend({ id: z.uuid() }).safeParse(input);
+  const parsed = tagSchema.extend({ id: z.guid() }).safeParse(input);
   if (!parsed.success) return { error: firstIssue(parsed.error) };
   const slug = parsed.data.slug ?? slugify(parsed.data.name);
   if (!slug) return { error: "Slug оруулна уу" };
@@ -68,7 +68,7 @@ export async function updateTag(input: { id: string; name: string; slug?: string
 
 export async function deleteTag(id: string): Promise<ActionResult> {
   await requireRole([...STAFF]);
-  const parsed = z.uuid().safeParse(id);
+  const parsed = z.guid().safeParse(id);
   if (!parsed.success) return { error: "Буруу tag" };
   const supabase = await createClient();
   // product_tags rows are removed by ON DELETE CASCADE.
@@ -84,7 +84,7 @@ export async function deleteTag(id: string): Promise<ActionResult> {
 // ---------------------------------------------------------------------------
 const adjustSchema = z
   .object({
-    variantId: z.uuid(),
+    variantId: z.guid(),
     mode: z.enum(["set", "delta"]),
     value: z.coerce.number().int("Бүхэл тоо оруулна уу").min(-100000).max(100000),
     note: z.string().trim().min(1, "Тайлбар заавал бичнэ үү").max(500, "Тайлбар хэт урт байна"),
@@ -137,9 +137,47 @@ export async function adjustStock(input: {
   });
   if (error) return { error: adjustError(error.message) };
   const row = (Array.isArray(data) ? data[0] : data) as { stock_after: number; delta: number } | undefined;
-  revalidatePath("/admin/inventory");
   revalidatePath("/admin/products");
   return { ok: true, message: row ? `Үлдэгдэл ${row.stock_after} (${row.delta > 0 ? "+" : ""}${row.delta})` : undefined };
+}
+
+export type StockHistoryRow = {
+  id: number;
+  delta: number;
+  stockBefore: number;
+  stockAfter: number;
+  note: string;
+  createdAt: string;
+  staff: string | null;
+};
+
+/** The last few adjustments of one variant, for the stock dialog. */
+export async function getStockHistory(variantId: string): Promise<{ ok: true; rows: StockHistoryRow[] } | { error: string }> {
+  await requireRole([...STAFF]);
+  if (!z.guid().safeParse(variantId).success) return { error: "Variant олдсонгүй" };
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("inventory_adjustments")
+    .select("id, delta, stock_before, stock_after, note, created_at, staff:profiles(full_name, phone)")
+    .eq("variant_id", variantId)
+    .order("created_at", { ascending: false })
+    .limit(10);
+  if (error) return { error: "Түүх ачаалж чадсангүй" };
+  return {
+    ok: true,
+    rows: (data ?? []).map((r) => {
+      const staff = r.staff as unknown as { full_name: string | null; phone: string | null } | null;
+      return {
+        id: r.id,
+        delta: r.delta,
+        stockBefore: r.stock_before,
+        stockAfter: r.stock_after,
+        note: r.note,
+        createdAt: r.created_at,
+        staff: staff?.full_name || staff?.phone || null,
+      };
+    }),
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -155,13 +193,12 @@ export async function runReservationExpiry(): Promise<ActionResult> {
   if (error) return { error: error.message };
   const n = typeof data === "number" ? data : 0;
   revalidatePath("/admin/reservations");
-  revalidatePath("/admin/inventory");
   revalidatePath("/admin/orders");
   return { ok: true, message: n ? `${n} захиалга цуцалж, нөөцийг буцаалаа` : "Хугацаа дууссан захиалга алга (эсвэл төлбөр шалгагдаж байна)" };
 }
 
 const cancelSchema = z.object({
-  orderId: z.uuid(),
+  orderId: z.guid(),
   reason: z.string().trim().max(300).optional(),
 });
 
@@ -181,7 +218,6 @@ export async function cancelUnpaidOrder(input: { orderId: string; reason?: strin
   });
   if (error) return { error: error.message };
   revalidatePath("/admin/reservations");
-  revalidatePath("/admin/inventory");
   revalidatePath("/admin/orders");
   revalidatePath(`/admin/orders/${parsed.data.orderId}`);
   return { ok: true, message: "Захиалга цуцлагдаж, нөөц суллагдлаа" };

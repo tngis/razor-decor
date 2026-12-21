@@ -9,7 +9,7 @@ import { createClient } from "@/lib/supabase/server";
 type Result = { ok: true } | { error: string };
 
 const adjustSchema = z.object({
-  userId: z.uuid(),
+  userId: z.guid(),
   delta: z.coerce
     .number({ error: "Оноо тоо байна" })
     .int("Оноо бүхэл тоо байна")
@@ -49,7 +49,7 @@ export async function adjustPoints(input: { userId: string; delta: number | stri
 }
 
 const roleSchema = z.object({
-  userId: z.uuid(),
+  userId: z.guid(),
   role: z.enum(["customer", "operator", "super_admin"]),
 });
 

@@ -14,17 +14,23 @@ const sides = {
   bottom: "inset-x-0 bottom-0 max-h-[88vh] rounded-t-lg border-t",
   center:
     "left-1/2 top-1/2 w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 rounded-lg border max-h-[90vh]",
+  /** Bottom sheet on a phone, centred dialog from `sm` up. */
+  responsive:
+    "inset-x-0 bottom-0 max-h-[88vh] rounded-t-lg border-t sm:inset-x-auto sm:bottom-auto sm:left-1/2 sm:top-1/2 sm:w-[calc(100%-2rem)] sm:max-w-lg sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-lg sm:border sm:max-h-[90vh]",
 };
 
 export function SheetContent({
   side = "right",
   title,
+  heading,
   description,
   className,
   children,
 }: {
   side?: keyof typeof sides;
   title: string;
+  /** Shown instead of `title` in the header (e.g. a logo); `title` stays the accessible name. */
+  heading?: React.ReactNode;
   description?: string;
   className?: string;
   children: React.ReactNode;
@@ -36,7 +42,14 @@ export function SheetContent({
         className={cn("fixed z-50 flex flex-col overflow-hidden bg-background shadow-xl", sides[side], className)}
       >
         <div className="flex items-center justify-between gap-4 border-b px-5 py-4">
-          <D.Title className="font-display text-xl font-semibold">{title}</D.Title>
+          {heading ? (
+            <>
+              <D.Title className="sr-only">{title}</D.Title>
+              {heading}
+            </>
+          ) : (
+            <D.Title className="font-display text-xl font-semibold">{title}</D.Title>
+          )}
           <D.Close aria-label="Хаах" className="-mr-2 flex size-11 items-center justify-center rounded hover:bg-muted">
             <X className="size-5" />
           </D.Close>

@@ -10,7 +10,7 @@ export const metadata = { title: "Асуулт засах · Түгээмэл а
 export default async function EditFaqPage({ params }: PageProps<"/admin/faq/[id]">) {
   await requireRole(["operator", "super_admin"]);
   const { id } = await params;
-  if (!z.uuid().safeParse(id).success) notFound();
+  if (!z.guid().safeParse(id).success) notFound();
   const supabase = await createClient();
   const [{ data }, { data: cats }] = await Promise.all([
     supabase.from("faq_items").select("id, question, answer_html, category, position, is_active").eq("id", id).maybeSingle(),

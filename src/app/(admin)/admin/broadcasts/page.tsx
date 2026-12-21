@@ -4,6 +4,7 @@ import { describeSegment, type StoredSegment } from "@/features/admin/broadcasts
 import { smsCost } from "@/features/admin/broadcasts/sms";
 import { requireRole } from "@/lib/auth";
 import { formatDateTime, formatMNT } from "@/lib/format";
+import { CardStats, DesktopTable, ListEmpty, MobileCard, MobileCards } from "@/features/admin/ui/responsive-list";
 import { createClient } from "@/lib/supabase/server";
 
 export const metadata = { title: "Мэдэгдэл / Broadcast" };
@@ -68,7 +69,7 @@ export default async function AdminBroadcastsPage() {
               : "Түүх ачаалахад алдаа гарлаа."}
           </p>
         ) : null}
-        <div className="overflow-x-auto rounded border">
+        <DesktopTable>
           <table className="w-full text-sm">
             <thead className="bg-muted text-left">
               <tr>
@@ -95,8 +96,32 @@ export default async function AdminBroadcastsPage() {
               ))}
             </tbody>
           </table>
-          {!rows.length && !error ? <p className="p-6 text-center text-muted-foreground">Одоогоор мэдэгдэл илгээгээгүй</p> : null}
-        </div>
+        </DesktopTable>
+        <MobileCards label="Илгээсэн түүх">
+          {rows.map((r) => (
+            <MobileCard key={r.id}>
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="font-semibold">{describeSegment(r.segment)}</p>
+                  <p className="text-xs text-muted-foreground">
+                    {formatDateTime(r.created_at)}
+                    {r.created_by ? ` · ${authorName.get(r.created_by) ?? "—"}` : ""}
+                  </p>
+                </div>
+                <Badge tone={STATUS[r.status]?.tone ?? "neutral"} className="shrink-0">{STATUS[r.status]?.label ?? r.status}</Badge>
+              </div>
+              <p className="line-clamp-4 whitespace-pre-wrap">{r.text}</p>
+              <CardStats
+                items={[
+                  { label: "Илгээсэн", value: `${r.sent_count}/${r.recipient_count}` },
+                  { label: "Амжилтгүй", value: <span className={r.failed_count ? "text-danger" : undefined}>{r.failed_count}</span> },
+                  { label: "Зардал", value: formatMNT(smsCost(r.sms_parts, r.sent_count)) },
+                ]}
+              />
+            </MobileCard>
+          ))}
+        </MobileCards>
+        {!rows.length && !error ? <ListEmpty>Одоогоор мэдэгдэл илгээгээгүй</ListEmpty> : null}
       </section>
     </div>
   );

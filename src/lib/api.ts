@@ -36,6 +36,11 @@ export function rpcErrorMessage(message: string) {
     INVALID_DELIVERY_METHOD: "Хүргэлтийн арга буруу байна",
     POINTS_REQUIRE_LOGIN: "Оноо ашиглахын тулд нэвтэрнэ үү",
     INVALID_QUANTITY: "Тоо ширхэг буруу байна",
+    TOO_MANY_ITEMS: "Нэг захиалгад хэт олон бараа байна",
+    DELIVERY_DAY_REQUIRED: "Хүргүүлэх өдөр сонгоно уу",
+    DELIVERY_DAY_INVALID: "Сонгосон хүргэх өдөр боломжгүй болсон байна. Өөр өдөр сонгоно уу.",
+    DELIVERY_DAY_BLOCKED: "Сонгосон өдөр дотоод ажилтай тул хүргэлт хийхгүй. Өөр өдөр сонгоно уу.",
+    TOTAL_CHANGED: "Үнэ өөрчлөгдсөн тул нийт дүн шинэчлэгдлээ. Шинэ дүнг шалгаад дахин захиална уу.",
   };
   return map[code] ?? "Алдаа гарлаа. Дахин оролдоно уу.";
 }

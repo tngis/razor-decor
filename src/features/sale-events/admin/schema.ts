@@ -7,10 +7,10 @@ const isSafeUrl = (v: string) => (v.startsWith("/") && !v.startsWith("//")) || /
 
 export const saleItemSchema = z
   .object({
-    productId: z.uuid(),
+    productId: z.guid(),
     /** all = every variant of the product (including ones added later) */
     scope: z.enum(["all", "variants"]),
-    variantIds: z.array(z.uuid()).max(200),
+    variantIds: z.array(z.guid()).max(200),
     discountType: z.enum(["percent", "fixed"]),
     value: z.number().int("Бүхэл тоо оруулна уу"),
   })
@@ -22,7 +22,7 @@ export const saleItemSchema = z
 
 export const saleEventSchema = z
   .object({
-    id: z.uuid().optional(),
+    id: z.guid().optional(),
     name: z.string().trim().min(1, "Нэр оруулна уу").max(80, "80 тэмдэгтээс ихгүй"),
     description: z.string().trim().max(500, "500 тэмдэгтээс ихгүй"),
     bannerUrl: z

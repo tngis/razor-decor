@@ -11,7 +11,7 @@ export const metadata = { title: "Слайд засах · Hero" };
 export default async function EditHeroSlidePage({ params }: PageProps<"/admin/hero/[id]">) {
   await requireRole(["operator", "super_admin"]);
   const { id } = await params;
-  if (!z.uuid().safeParse(id).success) notFound();
+  if (!z.guid().safeParse(id).success) notFound();
   const supabase = await createClient();
   const [{ data }, categories] = await Promise.all([supabase.from("hero_slides").select("*").eq("id", id).maybeSingle(), getCategories()]);
   if (!data) notFound();

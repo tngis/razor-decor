@@ -3,7 +3,7 @@ import { z } from "zod";
 export const DEFAULT_FAQ_CATEGORY = "Ерөнхий";
 
 export const faqItemSchema = z.object({
-  id: z.uuid().optional(),
+  id: z.guid().optional(),
   question: z.string().trim().min(1, "Асуулт оруулна уу").max(300, "300 тэмдэгтээс ихгүй"),
   answerHtml: z.string().trim().min(1, "Хариулт оруулна уу").max(20_000, "Хэт урт байна"),
   category: z.string().trim().min(1, "Бүлэг оруулна уу").max(60, "60 тэмдэгтээс ихгүй"),
