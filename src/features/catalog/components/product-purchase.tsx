@@ -76,7 +76,7 @@ export function ProductPurchase({ product, children }: { product: Product; child
 
   return (
     <div className="grid gap-8 md:grid-cols-2 md:gap-12">
-      <div className="md:sticky md:top-24 md:self-start">
+      <div className="md:sticky md:top-[calc(var(--header-offset)+1.5rem)] md:self-start md:transition-[top] md:duration-300">
         <Gallery images={product.images} name={product.name} activeColor={colorOpt ? selection[colorOpt.name] : undefined} />
       </div>
       <div className="flex flex-col gap-6">

@@ -191,7 +191,7 @@ export function CncForm({ profile }: { profile: { name: string; phone: string } 
           {busy ? "Илгээж байна…" : "Үнийн санал авах"}
         </Button>
       </div>
-      <aside className="flex h-fit flex-col gap-4 rounded bg-muted p-6 lg:sticky lg:top-24">
+      <aside className="flex h-fit flex-col gap-4 rounded bg-muted p-6 lg:sticky lg:top-[calc(var(--header-offset)+1.5rem)] lg:transition-[top] lg:duration-300">
         <h2 className="text-xl font-semibold">Хэрхэн ажилладаг вэ</h2>
         <ol className="flex flex-col gap-3 text-[15px]">
           <li><strong>1.</strong> Зураг, хэмжээгээ илгээнэ.</li>

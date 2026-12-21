@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { Container } from "@/components/ui/misc";
+import { AutoHideHeader } from "./auto-hide-header";
 import type { Category } from "@/types/domain";
 import { HeaderActions } from "./header-actions";
 import { Logo } from "./logo";
@@ -11,7 +12,7 @@ export { Logo };
 
 export function SiteHeader({ categories }: { categories: Category[] }) {
   return (
-    <header className="sticky top-0 z-40 border-b bg-background/95 backdrop-blur">
+    <AutoHideHeader className="border-b bg-background/95 backdrop-blur">
       <Container className="flex min-h-16 items-center gap-3 sm:min-h-[72px] lg:gap-8">
         <MobileNav categories={categories} />
         <Logo />
@@ -32,6 +33,6 @@ export function SiteHeader({ categories }: { categories: Category[] }) {
         </div>
         <HeaderActions />
       </Container>
-    </header>
+    </AutoHideHeader>
   );
 }

@@ -92,3 +92,19 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Sticky offset for content under the auto-hiding site header
+   (auto-hide-header.tsx sets data-header-hidden on <html>): the header's
+   height while it shows (h-16, 72px from sm), a hairline once it is away. */
+:root {
+  --header-offset: 4rem;
+}
+@media (min-width: 40rem) {
+  :root {
+    --header-offset: 72px;
+  }
+}
+/* After the media query on purpose: same specificity, source order wins. */
+[data-header-hidden="true"] {
+  --header-offset: 0.5rem;
+}

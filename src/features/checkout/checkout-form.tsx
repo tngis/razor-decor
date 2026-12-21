@@ -424,7 +424,7 @@ export function CheckoutForm({
       </div>
 
       {/* Summary */}
-      <aside className="flex h-fit flex-col gap-4 rounded bg-muted p-6 lg:sticky lg:top-24 lg:max-h-[calc(100vh-7rem)] lg:overflow-y-auto">
+      <aside className="flex h-fit flex-col gap-4 rounded bg-muted p-6 lg:sticky lg:top-[calc(var(--header-offset)+1.5rem)] lg:transition-[top] lg:duration-300 lg:max-h-[calc(100vh-var(--header-offset)-3rem)] lg:overflow-y-auto">
         <div className="flex items-center justify-between">
           <h2 className="text-xl font-semibold">Захиалгын дэлгэрэнгүй</h2>
           {buyNow ? (

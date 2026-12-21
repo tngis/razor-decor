@@ -51,6 +51,8 @@ export function PlatePurchase({ product, children }: { product: Product; childre
   const optionsRef = useRef<HTMLElement>(null);
   const mainRef = useRef<HTMLInputElement>(null);
   const agreeRef = useRef<HTMLInputElement>(null);
+  const previewRef = useRef<HTMLDivElement>(null);
+  useKeyboardPin(previewRef);
 
   const [selection, setSelection] = useState<Selection>(() => ({
     ...initialSelection(product),
@@ -210,8 +212,11 @@ export function PlatePurchase({ product, children }: { product: Product; childre
         </span>
       </div>
 
-      {/* Live preview. Sticky under the header on a phone so it stays in view while typing below it. */}
-      <div className="sticky top-16 z-20 -mx-4 self-start border-b bg-background/95 px-4 pb-3 pt-2 backdrop-blur sm:-mx-8 sm:px-8 md:top-24 md:col-start-1 md:row-span-2 md:row-start-1 md:mx-0 md:border-0 md:bg-transparent md:p-0 md:backdrop-blur-none">
+      {/* Live preview: only the plate card sticks, under the header (or the top edge once the header is away). */}
+      <div
+        ref={previewRef}
+        className="sticky top-[var(--header-offset)] z-20 self-start transition-[top] duration-300 ease-out md:top-[calc(var(--header-offset)+1.5rem)] md:col-start-1 md:row-span-2 md:row-start-1"
+      >
         <PlatePreview
           swatch={swatch}
           aspect={aspect}
@@ -219,16 +224,9 @@ export function PlatePurchase({ product, children }: { product: Product; childre
           subText={subText}
           logoUrl={logo?.url}
           layout={layout}
-          className="p-3 md:aspect-square md:p-8"
+          className="bg-transparent md:aspect-square md:bg-muted md:p-8"
         />
-        <p className="mt-2 flex items-center justify-between gap-3 text-[12px] text-muted-foreground md:text-[13px]">
-          <span>
-            <span className="mr-1 inline-block size-1.5 animate-pulse rounded-full bg-success align-middle" aria-hidden />
-            Шууд preview
-          </span>
-          <span className="truncate">{product.options.map((o) => selection[o.name]).filter(Boolean).join(" · ")}</span>
-        </p>
-        <p className="mt-1 hidden text-[13px] text-muted-foreground md:block">Бодит бүтээгдэхүүн өнгө, фонтын хувьд бага зэрэг ялгаатай байж болно.</p>
+        <p className="mt-2 hidden text-[13px] text-muted-foreground md:block">Бодит бүтээгдэхүүн өнгө, фонтын хувьд бага зэрэг ялгаатай байж болно.</p>
       </div>
 
       <div className="flex flex-col gap-4 md:col-start-2">
@@ -287,6 +285,7 @@ export function PlatePurchase({ product, children }: { product: Product; childre
               inputMode={mode === "phone" ? "numeric" : "text"}
               autoComplete={mode === "phone" ? "tel-national" : "off"}
               enterKeyHint="next"
+              onFocus={(e) => keepVisibleBelow(e.currentTarget, previewRef.current)}
               maxLength={mode === "phone" ? PHONE_DIGITS + 1 : cfg.mainMax + 10}
               className="h-12 font-display text-xl tracking-[0.06em] placeholder:font-sans placeholder:text-base placeholder:tracking-normal"
               aria-invalid={(tried && !!mainError) || main.length > cfg.mainMax || undefined}
@@ -320,6 +319,7 @@ export function PlatePurchase({ product, children }: { product: Product; childre
               aria-invalid={!!subError || undefined}
               autoComplete="off"
               enterKeyHint="done"
+              onFocus={(e) => keepVisibleBelow(e.currentTarget, previewRef.current)}
             />
             {subError ? <p className="text-sm text-danger">{subError}</p> : null}
             <div className="flex flex-wrap gap-1.5" aria-label="Санал болгох бичвэр">
@@ -469,6 +469,59 @@ export function PlatePurchase({ product, children }: { product: Product; childre
       <div className="fixed inset-x-0 bottom-0 z-30 flex gap-3 border-t bg-background p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:hidden">{cta}</div>
     </div>
   );
+}
+
+const KEYBOARD_MIN_PX = 120;
+
+function keyboardOpen(vv: VisualViewport) {
+  return window.innerHeight - vv.height > KEYBOARD_MIN_PX;
+}
+
+/**
+ * With the on-screen keyboard up, iOS (and Android Chrome) shrink only the
+ * visual viewport; `sticky` still sticks to the top of the layout viewport,
+ * which the browser has panned up out of sight to show the focused field. So
+ * the preview vanished exactly while typing. Shift it down by the visual
+ * viewport's offset so it sits at the top of what is actually visible.
+ */
+function useKeyboardPin(ref: React.RefObject<HTMLElement | null>) {
+  useEffect(() => {
+    const vv = window.visualViewport;
+    const el = ref.current;
+    if (!vv || !el) return;
+    const update = () => {
+      const off = keyboardOpen(vv) && window.innerWidth < 768 ? Math.max(0, vv.offsetTop) : 0;
+      el.style.transform = off ? `translateY(${off}px)` : "";
+    };
+    update();
+    vv.addEventListener("resize", update);
+    vv.addEventListener("scroll", update);
+    window.addEventListener("scroll", update, { passive: true });
+    return () => {
+      vv.removeEventListener("resize", update);
+      vv.removeEventListener("scroll", update);
+      window.removeEventListener("scroll", update);
+      el.style.transform = "";
+    };
+  }, [ref]);
+}
+
+/**
+ * Once the keyboard has opened, make sure the field sits between the pinned
+ * preview and the keyboard; the browser's own scroll-into-view ignores the
+ * preview and often leaves the field under it.
+ */
+function keepVisibleBelow(field: HTMLElement, preview: HTMLElement | null) {
+  if (window.innerWidth >= 768 || !preview) return;
+  window.setTimeout(() => {
+    const vv = window.visualViewport;
+    const top = (vv?.offsetTop ?? 0) + preview.getBoundingClientRect().height + 16;
+    const bottom = (vv ? vv.offsetTop + vv.height : window.innerHeight) - 16;
+    const r = field.getBoundingClientRect();
+    // Label and counter sit above the input: keep them in view too.
+    const want = r.top - 32;
+    if (want < top || r.bottom > bottom) window.scrollBy({ top: want - top, behavior: "smooth" });
+  }, 350);
 }
 
 function Step({
