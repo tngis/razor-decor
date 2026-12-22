@@ -17,7 +17,7 @@ export default async function TrackOrderPage({ params, searchParams }: PageProps
   const order = await getOrderView(id);
   if (!order) notFound();
   return (
-    <Container className="flex flex-col gap-6 py-8 md:py-10">
+    <Container size="page" className="flex flex-col gap-6 py-8 md:py-10">
       <h1 className="text-[34px] font-bold">Захиалга {order.number}</h1>
       <OrderDetail
         order={order}

@@ -31,7 +31,7 @@ export const HOME_BLOCK_META: Record<
     defaultLimit: 8,
     multiple: true,
   },
-  factory_banner: { label: "Үйлдвэрийн баннер", description: "Харанхуй дэвсгэртэй “Үйлдвэрээс шууд” хэсэг", defaultTitle: "Үйлдвэрээс шууд таны гарт" },
+  factory_banner: { label: "Үйлдвэрийн баннер", description: "“Үйлдвэрээс шууд” танилцуулга хэсэг", defaultTitle: "Үйлдвэрээс шууд таны гарт" },
   cnc_promo: { label: "CNC баннер", description: "CNC зүсвэрийн үнийн санал авах урилга", defaultTitle: "Өөрийн зургаар CNC зүсвэр хийлгэх" },
 };
 

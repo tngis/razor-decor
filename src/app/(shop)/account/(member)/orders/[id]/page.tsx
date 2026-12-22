@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Button } from "@/components/ui/button";
-import { Breadcrumbs } from "@/features/catalog/components/product-listing";
+import { Breadcrumbs } from "@/features/catalog/components/breadcrumbs";
 import { canAccessOrder } from "@/features/orders/access";
 import { CancelOrderButton } from "@/features/orders/cancel-order-button";
 import { ReturnDialog, ReviewDialog } from "@/features/orders/order-actions";

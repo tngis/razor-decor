@@ -1,22 +1,15 @@
 import type { Metadata, Viewport } from "next";
-import { IBM_Plex_Sans, Oswald } from "next/font/google";
+import { Inter } from "next/font/google";
 import Script from "next/script";
 import { KeyboardDismissRepair } from "@/components/layout/keyboard-dismiss-repair";
 import { Providers } from "@/components/providers";
 import { env } from "@/lib/env";
 import "./globals.css";
 
-const plex = IBM_Plex_Sans({
-  variable: "--font-plex",
+// One font across the whole site, as on Vonscent. «Ө» and «Ү» are in cyrillic-ext.
+const inter = Inter({
+  variable: "--font-inter",
   subsets: ["latin", "cyrillic", "cyrillic-ext"],
-  weight: ["400", "500", "600", "700"],
-  display: "swap",
-});
-
-const oswald = Oswald({
-  variable: "--font-oswald",
-  subsets: ["latin", "cyrillic"],
-  weight: ["500", "600", "700"],
   display: "swap",
 });
 
@@ -27,12 +20,7 @@ export const metadata: Metadata = {
   openGraph: { siteName: "Razor Decor", locale: "mn_MN", type: "website" },
 };
 
-export const viewport: Viewport = {
-  themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#ffffff" },
-    { media: "(prefers-color-scheme: dark)", color: "#0e0e0d" },
-  ],
-};
+export const viewport: Viewport = { themeColor: "#0e0e0d" };
 
 // Text fields match :focus-visible even on a tap, so CSS alone cannot tell a
 // click from a Tab; globals.css hides the ring while data-focus is "pointer".
@@ -44,7 +32,7 @@ addEventListener('keydown',function(e){var k=e.key;if(!k)return;if(k==='Tab'||k.
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="mn" className={`${plex.variable} ${oswald.variable} h-full antialiased`} suppressHydrationWarning>
+    <html lang="mn" className={`${inter.variable} h-full antialiased`} suppressHydrationWarning>
       <body className="flex min-h-full flex-col">
         <Script id="focus-method" strategy="beforeInteractive">
           {FOCUS_METHOD_SCRIPT}

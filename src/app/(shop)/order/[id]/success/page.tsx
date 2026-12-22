@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Button } from "@/components/ui/button";
+import { CopyButton } from "@/components/ui/copy-button";
 import { Container } from "@/components/ui/misc";
 import { canAccessOrder } from "@/features/orders/access";
 import { getOrderView } from "@/features/orders/queries";
@@ -25,7 +26,7 @@ export default async function SuccessPage({ params, searchParams }: PageProps<"/
       <CheckCircle2 className="size-16" strokeWidth={1.5} aria-hidden />
       <h1 className="text-[34px] font-bold">{paid ? "Захиалга баталгаажлаа" : "Захиалга үүслээ"}</h1>
       <p className="text-muted-foreground">
-        Захиалгын дугаар <strong className="text-foreground">{order.number}</strong>. {paid ? "Бэлтгэж эхлэхэд SMS-ээр мэдэгдэнэ." : "Төлбөр төлөгдсөний дараа бэлтгэж эхэлнэ."}
+        Захиалгын дугаар <strong className="text-foreground">{order.number}</strong> <CopyButton value={order.number} label="Захиалгын дугаар" className="ml-1" />. {paid ? "Бэлтгэж эхлэхэд SMS-ээр мэдэгдэнэ." : "Төлбөр төлөгдсөний дараа бэлтгэж эхэлнэ."}
       </p>
       <dl className="w-full rounded bg-muted p-5 text-left text-[15px]">
         <div className="flex justify-between"><dt>Нийт</dt><dd className="font-semibold">{formatMNT(order.total)}</dd></div>
@@ -37,7 +38,7 @@ export default async function SuccessPage({ params, searchParams }: PageProps<"/
           <p className="font-semibold">Бүртгүүлж {Math.floor(order.subtotal * 0.01)} оноогоо аваарай</p>
           <p className="mt-1 text-sm text-muted-foreground">Ижил утасны дугаараар бүртгүүлбэл энэ захиалга таны бүртгэлд холбогдоно.</p>
           <Button asChild className="mt-4">
-            <Link href="/login?next=/account">Бүртгүүлэх</Link>
+            <Link href="/register?next=/account">Бүртгүүлэх</Link>
           </Button>
         </div>
       ) : null}

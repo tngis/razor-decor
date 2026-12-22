@@ -66,7 +66,7 @@ export function OrderDetail({ order, actions }: { order: OrderView; actions?: Re
               <li key={i.id} className="flex gap-4 p-4">
                 {i.imageUrl ? (
                   // eslint-disable-next-line @next/next/no-img-element
-                  <img src={i.imageUrl} alt="" className="size-16 rounded object-cover" />
+                  <img src={i.imageUrl} alt="" className="size-16 rounded bg-photo object-cover" />
                 ) : (
                   <PicturePlaceholder label="" className="size-16" />
                 )}

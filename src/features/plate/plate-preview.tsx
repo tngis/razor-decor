@@ -205,13 +205,14 @@ function useShrinkToFit(
 /**
  * Approximate plate preview, rendered from the same inputs the factory
  * receives: an optional top line (logo and/or short text, like an Instagram
- * handle) above the big stencil-cut number. Empty fields show a faded sample so
+ * handle) above the big stencil-cut number. What is missing shows as a grey sample so
  * it is obvious what is still to be filled in.
  */
 export function PlatePreview({
   swatch,
   aspect = 10 / 3,
   mainText,
+  sample,
   subText,
   logo,
   layout = "top",
@@ -220,6 +221,8 @@ export function PlatePreview({
   swatch?: string | null;
   aspect?: number;
   mainText: string;
+  /** A phone number: the digits not typed yet are shown from it, so the plate always holds all eight. */
+  sample?: string;
   subText?: string;
   logo?: PlateLogo | null;
   /** «top»: logo in the top line before the text; «left»: logo beside the number. */
@@ -232,7 +235,9 @@ export function PlatePreview({
 
   const face = plateFace(swatch);
   const main = mainText.trim();
-  const shown = main || MAIN_PLACEHOLDER;
+  /** Not typed yet: grey, after what is. */
+  const rest = sample ? sample.slice(main.length) : main ? "" : MAIN_PLACEHOLDER;
+  const shown = main + rest;
   const sub = subText?.trim() ?? "";
   const topLogo = !!logo && layout === "top";
   const sideLogo = !!logo && layout === "left";
@@ -355,17 +360,17 @@ export function PlatePreview({
                 <span
                   className={cn(
                     stencil.className,
-                    "block whitespace-nowrap tracking-[0.01em] transition-opacity",
-                    !main && "opacity-35",
+                    "block whitespace-nowrap tracking-[0.01em]",
                   )}
                   ref={numberRef}
                   style={{
-                    ...holoText,
                     fontSize: `calc(${fit}cqw * var(--shrink, 1))`,
                     lineHeight: NUMBER_LEADING,
                   }}
                 >
-                  {shown}
+                  {/* The film is sized by all the characters, so its colours do not jump as digits are added. */}
+                  <span style={{ ...holoText, backgroundSize: `${(shown.length * GLYPH_WIDTH * 3).toFixed(2)}em 100%` }}>{main}</span>
+                  {rest ? <span style={{ color: face.light ? "#aeaea9" : "#50504d" }}>{rest}</span> : null}
                 </span>
               </div>
             </div>

@@ -15,7 +15,7 @@ export default async function ContactPage() {
     ["Ажлын цаг", store.hours || null],
   ];
   return (
-    <ProsePage title="Холбоо барих">
+    <ProsePage className="max-w-5xl" title="Холбоо барих">
       <dl className="grid gap-x-8 gap-y-3 sm:grid-cols-[160px_1fr]">
         {rows.map(([label, value]) => (
           <div key={label} className="contents">

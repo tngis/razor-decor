@@ -7,15 +7,13 @@
   --background: #ffffff;
   --foreground: #111111;
   --muted: #f3f3f1;
+  /* Behind product photos: Vonscent's packshot colour, the same in both themes. */
+  --photo: #e7e5e2;
+  --photo-foreground: #5c5a57;
   --muted-foreground: #5f5f5a;
   --subtle-foreground: #44443f;
   --border: #e2e2de;
   --border-strong: #cfcfca;
-  --inverse: #111111;
-  --inverse-foreground: #ffffff;
-  --inverse-muted: #d6d6d2;
-  --inverse-surface: #2a2a28;
-  --inverse-border: #3a3a37;
   --danger: #b42318;
   --success: #1f7a3a;
   --warning: #9a6700;
@@ -29,11 +27,6 @@
   --subtle-foreground: #c4c4bf;
   --border: #2e2e2b;
   --border-strong: #45453f;
-  --inverse: #f5f5f2;
-  --inverse-foreground: #111111;
-  --inverse-muted: #44443f;
-  --inverse-surface: #e2e2de;
-  --inverse-border: #cfcfca;
   --danger: #f97066;
   --success: #4ade80;
   --warning: #facc15;
@@ -43,24 +36,51 @@
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-muted: var(--muted);
+  --color-photo: var(--photo);
+  --color-photo-foreground: var(--photo-foreground);
   --color-muted-foreground: var(--muted-foreground);
   --color-subtle-foreground: var(--subtle-foreground);
   --color-border: var(--border);
   --color-border-strong: var(--border-strong);
-  --color-inverse: var(--inverse);
-  --color-inverse-foreground: var(--inverse-foreground);
-  --color-inverse-muted: var(--inverse-muted);
-  --color-inverse-surface: var(--inverse-surface);
-  --color-inverse-border: var(--inverse-border);
   --color-danger: var(--danger);
   --color-success: var(--success);
   --color-warning: var(--warning);
-  --font-sans: var(--font-plex), system-ui, sans-serif;
-  --font-display: var(--font-oswald), var(--font-plex), sans-serif;
+  --font-sans: var(--font-inter), system-ui, sans-serif;
+  /* Headings, prices and the logo: the same font for now, kept apart so they can change on their own. */
+  --font-display: var(--font-inter), system-ui, sans-serif;
   --radius-DEFAULT: 4px;
   --animate-fade-in: fade-in 0.15s ease-out;
   --animate-page-in: fade-in 0.25s ease-out;
   --animate-search-open: search-open 0.2s ease-out;
+  --animate-rise: rise 0.5s cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+
+/* The main button: polished silver, the same in both themes. Two layers: a
+   glint that sweeps across on hover, over brushed metal with a bright band. */
+@utility btn-silver {
+  color: #111111;
+  background-color: #cfcfcb;
+  background-image:
+    linear-gradient(105deg, transparent 42%, rgb(255 255 255 / 0.95) 50%, transparent 58%),
+    linear-gradient(100deg, #b4b4b0 0%, #ebebe9 20%, #fdfdfc 32%, #d3d3cf 48%, #b9b9b5 64%, #eeeeec 84%, #c3c3bf 100%);
+  background-size: 300% 100%, 100% 100%;
+  background-position: 100% 0, 0 0;
+  background-repeat: no-repeat;
+  box-shadow:
+    inset 0 0 0 1px rgb(0 0 0 / 0.22),
+    inset 0 2px 0 rgb(255 255 255 / 0.85),
+    inset 0 -2px 3px rgb(0 0 0 / 0.14),
+    0 1px 3px rgb(0 0 0 / 0.18);
+  text-shadow: 0 1px 0 rgb(255 255 255 / 0.55);
+  @media (hover: hover) {
+    &:hover,
+    .group:hover & {
+      background-position: 0% 0, 0 0;
+    }
+  }
+  &:active {
+    filter: brightness(0.93);
+  }
 }
 
 @keyframes fade-in {
@@ -76,6 +96,12 @@
   }
 }
 
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+}
 @layer base {
   * {
     border-color: var(--border);
@@ -98,6 +124,18 @@
     color: var(--foreground);
     font-family: var(--font-sans);
   }
+  /* No grey flash over the whole card or button on tap: on iOS it also stuck
+     when a tap turned into a scroll. Set on each element, as inheriting it
+     from html is not enough there. `manipulation` drops double-tap zoom, so
+     quick presses on «+» count instead of zooming the page. */
+  a,
+  button,
+  [role="button"],
+  label,
+  summary {
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+  }
   ::selection {
     background: var(--foreground);
     color: var(--background);
@@ -112,7 +150,7 @@
   }
   h1, h2, h3 {
     font-family: var(--font-display);
-    letter-spacing: 0.01em;
+    letter-spacing: -0.02em;
   }
 }
 

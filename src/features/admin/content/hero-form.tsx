@@ -6,9 +6,10 @@ import { useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Textarea } from "@/components/ui/input";
+import { categoryHref } from "@/features/catalog/filter";
 import { createClient } from "@/lib/supabase/client";
 import { deleteHeroSlide, saveHeroSlide } from "./actions";
-import { HeroSlider } from "./hero-slider";
+import { HeroCard } from "./hero-cards";
 import { heroSlideSchema, type HeroSlideInput } from "./schemas";
 
 const IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp", "image/avif"];
@@ -85,7 +86,7 @@ export function HeroForm({ initial, categories }: { initial: HeroSlideInput; cat
     });
   }
 
-  const presets = [...LINK_PRESETS, ...categories.map((c) => ({ label: c.name, href: `/category/${c.slug}` }))];
+  const presets = [...LINK_PRESETS, ...categories.map((c) => ({ label: c.name, href: categoryHref(c.slug) }))];
 
   return (
     <form onSubmit={submit} className="grid gap-8 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]" noValidate>
@@ -120,7 +121,7 @@ export function HeroForm({ initial, categories }: { initial: HeroSlideInput; cat
               </Button>
             ) : null}
           </div>
-          <p className="text-[13px] text-muted-foreground">4:3 харьцаатай, 1600px орчим өргөнтэй зураг тохиромжтой. JPG/PNG/WEBP · 8MB хүртэл.</p>
+          <p className="text-[13px] text-muted-foreground">16:9 харьцаатай, 1600px орчим өргөнтэй зураг тохиромжтой. JPG/PNG/WEBP · 8MB хүртэл.</p>
           <Input
             aria-label="Зургийн холбоос"
             placeholder="эсвэл зургийн холбоос (https://…)"
@@ -172,21 +173,17 @@ export function HeroForm({ initial, categories }: { initial: HeroSlideInput; cat
 
       <div className="flex flex-col gap-2">
         <span className="text-sm font-semibold">Урьдчилан харах</span>
-        <div className="overflow-hidden rounded border">
-          <HeroSlider
-            preview
-            slides={[
-              {
-                id: "preview",
-                title: v.title || "Гарчиг",
-                subtitle: v.subtitle || null,
-                imageUrl: v.imageUrl || null,
-                ctaLabel: v.ctaLabel || null,
-                ctaHref: v.ctaHref || null,
-              },
-            ]}
-          />
-        </div>
+        <HeroCard
+          preview
+          slide={{
+            id: "preview",
+            title: v.title || "Гарчиг",
+            subtitle: v.subtitle || null,
+            imageUrl: v.imageUrl || null,
+            ctaLabel: v.ctaLabel || null,
+            ctaHref: v.ctaHref || null,
+          }}
+        />
       </div>
     </form>
   );

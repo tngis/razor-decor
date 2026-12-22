@@ -3,9 +3,10 @@ import { notFound } from "next/navigation";
 import { Accordion } from "@/components/ui/accordion";
 import { Container } from "@/components/ui/misc";
 import { ProductGrid } from "@/features/catalog/components/product-card";
-import { Breadcrumbs } from "@/features/catalog/components/product-listing";
+import { Breadcrumbs } from "@/features/catalog/components/breadcrumbs";
 import { ProductPurchase } from "@/features/catalog/components/product-purchase";
 import { ReviewList } from "@/features/catalog/components/review-list";
+import { categoryHref } from "@/features/catalog/filter";
 import { getAllProducts, getProductBySlug, getProductReviews, getRelatedProducts } from "@/features/catalog/queries";
 import { PlatePurchase } from "@/features/plate/plate-purchase";
 import { env } from "@/lib/env";
@@ -103,12 +104,12 @@ export default async function ProductPage({ params }: PageProps<"/products/[slug
   };
 
   return (
-    <Container className="flex flex-col gap-8 pb-28 pt-6 sm:pb-16 md:pt-8">
+    <Container size="page" className="flex flex-col gap-8 pb-28 pt-6 sm:pb-16 md:pt-8">
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, "\\u003c") }} />
       <Breadcrumbs
         items={[
           { href: "/", label: "Нүүр" },
-          ...(product.category ? [{ href: `/category/${product.category.slug}`, label: product.category.name }] : []),
+          ...(product.category ? [{ href: categoryHref(product.category.slug), label: product.category.name }] : []),
           { label: product.name },
         ]}
       />

@@ -87,12 +87,12 @@ export default async function AccountPage() {
       </section>
 
       {latest ? (
-        <Link href={`/account/orders/${latest.id}`} className="flex flex-wrap items-center justify-between gap-3 rounded bg-inverse p-5 text-inverse-foreground">
+        <Link href={`/account/orders/${latest.id}`} className="flex flex-wrap items-center justify-between gap-3 rounded bg-muted p-5 hover:bg-border">
           <div className="flex flex-col gap-1">
-            <span className="text-sm text-inverse-muted">Сүүлийн захиалга · {formatDate(latest.createdAt)}</span>
+            <span className="text-sm text-muted-foreground">Сүүлийн захиалга · {formatDate(latest.createdAt)}</span>
             <span className="text-lg font-semibold">{latest.number} · {formatMNT(latest.total)}</span>
           </div>
-          <Badge tone={ORDER_STATUS_TONE[latest.status] === "solid" ? "neutral" : ORDER_STATUS_TONE[latest.status]}>{ORDER_STATUS_LABEL[latest.status]}</Badge>
+          <Badge tone={ORDER_STATUS_TONE[latest.status]} className={ORDER_STATUS_TONE[latest.status] === "neutral" ? "bg-background" : undefined}>{ORDER_STATUS_LABEL[latest.status]}</Badge>
         </Link>
       ) : null}
 

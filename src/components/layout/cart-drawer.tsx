@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent } from "@/components/ui/sheet";
 import { CartLines, CartSelectAll } from "@/features/cart/cart-lines";
@@ -16,6 +17,17 @@ export function CartDrawer() {
   const setDrawerOpen = useCart((s) => s.setDrawerOpen);
   const selected = useSelectedItems();
   const { subtotal } = cartTotals(selected);
+
+  // Another tab changed the cart: take it over. Without this the older tab's
+  // next change would write its stale copy back and drop those lines.
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === useCart.persist.getOptions().name) void useCart.persist.rehydrate();
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, []);
+
   const close = () => setDrawerOpen(false);
 
   return (

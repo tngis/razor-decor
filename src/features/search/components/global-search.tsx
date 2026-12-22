@@ -58,7 +58,7 @@ function HitRow({ hit, onSelect }: { hit: SearchHit; onSelect: () => void }) {
       <span className="flex size-12 shrink-0 items-center justify-center overflow-hidden rounded bg-muted text-muted-foreground">
         {hit.imageUrl ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={hit.imageUrl} alt="" className="size-full object-cover" />
+          <img src={hit.imageUrl} alt="" className="size-full bg-photo object-cover" />
         ) : (
           <Icon className="size-5" />
         )}

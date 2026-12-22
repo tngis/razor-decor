@@ -31,7 +31,6 @@ function revalidateCatalog(productId?: string) {
   revalidatePath("/admin/products");
   if (productId) revalidatePath(`/admin/products/${productId}`);
   revalidatePath("/products/[slug]", "page");
-  revalidatePath("/category/[slug]", "page");
   revalidatePath("/products");
   revalidatePath("/search");
   revalidatePath("/");

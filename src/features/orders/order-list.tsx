@@ -32,7 +32,7 @@ export function OrderList({ orders }: { orders: OrderSummary[] }) {
               {o.thumbs.map((src, i) =>
                 src ? (
                   // eslint-disable-next-line @next/next/no-img-element
-                  <img key={i} src={src} alt="" className="size-14 rounded object-cover" />
+                  <img key={i} src={src} alt="" className="size-14 rounded bg-photo object-cover" />
                 ) : (
                   <PicturePlaceholder key={i} label="" className="size-14" />
                 ),

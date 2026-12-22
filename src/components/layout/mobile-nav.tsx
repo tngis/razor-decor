@@ -5,19 +5,17 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
-import type { Category } from "@/types/domain";
 import { useProfileSummary } from "@/features/account/use-profile-summary";
 
-export function MobileNav({ categories }: { categories: Category[] }) {
+export function MobileNav() {
   const [open, setOpen] = useState(false);
   const isStaff = useProfileSummary().profile?.isStaff ?? false;
   const pathname = usePathname();
   const close = () => setOpen(false);
   const current = (href: string) => (pathname === href ? "page" : undefined);
   const links = [
-    ...categories.map((c) => ({ href: `/category/${c.slug}`, label: c.name })),
+    { href: "/products", label: "Бүтээгдэхүүн" },
     { href: "/cnc", label: "CNC зүсвэр" },
-    { href: "/products", label: "Бүх бүтээгдэхүүн" },
   ];
   const secondary = [
     ...(isStaff ? [{ href: "/admin", label: "Админ самбар" }] : []),
@@ -34,7 +32,7 @@ export function MobileNav({ categories }: { categories: Category[] }) {
       </SheetTrigger>
       <SheetContent side="left" title="Цэс">
         <div className="flex flex-col gap-6 p-5">
-          <nav aria-label="Ангилал" className="flex flex-col">
+          <nav aria-label="Үндсэн цэс" className="flex flex-col">
             {links.map((l) => (
               <Link key={l.href} href={l.href} onClick={close} aria-current={current(l.href)} className="flex min-h-12 items-center border-b text-lg font-semibold aria-[current=page]:border-foreground">
                 {l.label}

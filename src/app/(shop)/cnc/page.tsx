@@ -15,16 +15,16 @@ export default async function CncPage() {
   const profile = await getProfile();
   return (
     <>
-      <section className="bg-inverse text-inverse-foreground">
-        <Container className="grid items-center gap-8 py-12 md:grid-cols-2">
+      <section className="bg-muted">
+        <Container size="page" className="grid items-center gap-8 py-12 md:grid-cols-2">
           <div className="flex flex-col gap-4">
             <h1 className="text-[40px] font-bold leading-tight md:text-[52px]">Өөрийн зургаар CNC зүсвэр</h1>
-            <p className="max-w-lg text-lg text-inverse-muted">Файл эсвэл гар зургаа илгээгээд 1 ажлын өдөрт үнийн санал аваарай.</p>
+            <p className="max-w-lg text-lg text-muted-foreground">Файл эсвэл гар зургаа илгээгээд 1 ажлын өдөрт үнийн санал аваарай.</p>
           </div>
-          <PicturePlaceholder dark label="Хийсэн ажлын жишээ" className="aspect-[16/9] w-full" />
+          <PicturePlaceholder label="Хийсэн ажлын жишээ" className="aspect-[16/9] w-full bg-border" />
         </Container>
       </section>
-      <Container className="py-10">
+      <Container size="page" className="py-10">
         <CncForm profile={profile ? { name: profile.fullName ?? "", phone: profile.phone ?? "" } : null} />
       </Container>
     </>

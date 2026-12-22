@@ -22,7 +22,7 @@ export default async function CncDetailPage({ params, searchParams }: PageProps<
   const terminal = c.status === "rejected" || c.status === "quote_expired";
 
   return (
-    <Container className="grid gap-10 py-8 md:py-10 lg:grid-cols-[1fr_340px]">
+    <Container size="page" className="grid gap-10 py-8 md:py-10 lg:grid-cols-[1fr_340px]">
       <div className="flex flex-col gap-8">
         <div className="flex flex-col gap-2">
           <h1 className="text-[34px] font-bold">CNC {c.number}</h1>

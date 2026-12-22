@@ -30,6 +30,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { PROFILE_SUMMARY_KEY, useProfileSummary } from "@/features/account/use-profile-summary";
 import { Avatar } from "@/features/profile/avatar";
+import { clearCheckoutDraft } from "@/features/checkout/draft";
 import { createClient } from "@/lib/supabase/client";
 import { cn } from "@/lib/utils";
 
@@ -49,10 +50,10 @@ export function ProfileMenu() {
             className="flex size-11 items-center justify-center rounded hover:bg-muted"
           >
             {profile ? (
-              <Avatar name={profile.name} url={profile.avatar} className="size-8 text-xs" />
+              <Avatar name={profile.name} url={profile.avatar} className="size-10 text-xs" />
             ) : loading ? (
               // Empty circle while loading, so the icon doesn't jump from "guest" to the avatar.
-              <span className="size-8 rounded-full bg-muted" aria-hidden />
+              <span className="size-10 rounded-full bg-muted" aria-hidden />
             ) : (
               <User className="size-[22px]" strokeWidth={1.8} />
             )}
@@ -168,6 +169,7 @@ function SignOutDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o
   async function signOut() {
     setPending(true);
     await createClient().auth.signOut();
+    clearCheckoutDraft();
     queryClient.setQueryData(PROFILE_SUMMARY_KEY, null);
     onOpenChange(false);
     setPending(false);

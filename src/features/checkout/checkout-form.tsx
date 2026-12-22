@@ -3,7 +3,7 @@
 import { Check, MapPin, Plus, Store, Truck } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Select, Textarea } from "@/components/ui/input";
@@ -21,6 +21,7 @@ import { cn } from "@/lib/utils";
 import { addressTitle, type ShipAddress } from "./address";
 import { AddressDialog } from "./components/address-dialog";
 import { AddressFields, EMPTY_ADDRESS, validateAddress, type AddressErrors } from "./components/address-fields";
+import { readCheckoutDraft, saveCheckoutDraft } from "./draft";
 import type { DeliveryConfig, SavedAddress } from "./queries";
 
 type Profile = { name: string; phone: string; points: number } | null;
@@ -28,19 +29,22 @@ type Errors = Partial<Record<"address" | "deliverOn" | "note" | "customerName" |
 
 const toShip = (a: SavedAddress): ShipAddress => ({ city: a.city, district: a.district, khoroo: a.khoroo, detail: a.detail });
 
-export function CheckoutForm({
-  config,
-  addresses,
-  profile,
-  storePhone,
-}: {
+type Props = {
   config: DeliveryConfig;
   addresses: SavedAddress[];
   profile: Profile;
   storePhone: string;
-}) {
+};
+
+/** The cart and the draft live in the browser, so the form itself is never rendered on the server. */
+export function CheckoutForm(props: Props) {
+  return useHydrated() ? <Form {...props} /> : <CheckoutSkeleton />;
+}
+
+function Form({ config, addresses, profile, storePhone }: Props) {
   const router = useRouter();
-  const hydrated = useHydrated();
+  // Back from the payment page, from signing in, or after a reload (see draft.ts).
+  const [restored] = useState(readCheckoutDraft);
   // Buy-now line alone when active, otherwise the checked cart lines (Vonscent).
   const { items, buyNow } = useCheckoutItems();
   const markOrdered = useCart((s) => s.markOrdered);
@@ -49,26 +53,36 @@ export function CheckoutForm({
 
   const { shipping, blackout } = config;
   const defaultAddress = addresses.find((a) => a.isDefault) ?? addresses[0];
-  const [method, setMethod] = useState<"delivery" | "pickup">("delivery");
+  const [method, setMethod] = useState<"delivery" | "pickup">(restored?.method === "pickup" && shipping.pickup.enabled ? "pickup" : "delivery");
   // Saved address id, or "new" (typed in the form / the dialog).
-  const [choice, setChoice] = useState<string>(defaultAddress?.id ?? "new");
-  const [draft, setDraft] = useState<ShipAddress>(EMPTY_ADDRESS);
+  const [choice, setChoice] = useState<string>(() => {
+    if (restored && addresses.some((a) => a.id === restored.choice)) return restored.choice;
+    if (restored?.address.district) return "new";
+    return defaultAddress?.id ?? "new";
+  });
+  const [draft, setDraft] = useState<ShipAddress>(restored?.address ?? EMPTY_ADDRESS);
   const [dialog, setDialog] = useState(false);
-  const [deliverOn, setDeliverOn] = useState("");
-  const [note, setNote] = useState("");
-  const [customerName, setCustomerName] = useState(profile?.name ?? defaultAddress?.recipientName ?? "");
-  const [phone, setPhone] = useState(profile?.phone ?? defaultAddress?.phone ?? "");
-  const [email, setEmail] = useState("");
+  const [deliverOn, setDeliverOn] = useState(restored?.deliverOn ?? "");
+  const [note, setNote] = useState(restored?.note ?? "");
+  const [customerName, setCustomerName] = useState(restored?.customerName || (profile?.name ?? defaultAddress?.recipientName ?? ""));
+  const [phone, setPhone] = useState(restored?.phone || (profile?.phone ?? defaultAddress?.phone ?? ""));
+  const [email, setEmail] = useState(restored?.email ?? "");
   const [editContact, setEditContact] = useState(!(profile?.name && profile.phone));
-  const [phoneToken, setPhoneToken] = useState<string | null>(null);
+  const [phoneToken, setPhoneToken] = useState<string | null>(restored?.phoneToken ?? null);
   const [usePoints, setUsePoints] = useState(false);
-  const [saveAddress, setSaveAddress] = useState(true);
+  const [saveAddress, setSaveAddress] = useState(restored?.saveAddress ?? true);
   const [errors, setErrors] = useState<Errors>({});
   const [submitting, setSubmitting] = useState(false);
   // Server said the total moved: remember it with the total we showed, so any later change drops it.
   const [changed, setChanged] = useState<{ server: number; base: number } | null>(null);
   // One id per checkout attempt: a retried submit can never create a second order.
   const requestId = useRef<string>(crypto.randomUUID());
+  // State updates land a render later; a fast second press must not get through.
+  const sending = useRef(false);
+
+  useEffect(() => {
+    saveCheckoutDraft({ method, choice, address: draft, deliverOn, note, customerName, phone, phoneToken, email, saveAddress });
+  }, [method, choice, draft, deliverOn, note, customerName, phone, phoneToken, email, saveAddress]);
 
   const saved = addresses.find((a) => a.id === choice);
   const address: ShipAddress | null = method === "pickup" ? null : saved ? toShip(saved) : draft;
@@ -84,7 +98,6 @@ export function CheckoutForm({
   // A day that left the window (lead time grew, admin blocked it) is dropped.
   const day = deliverOn && days.includes(deliverOn) && !blocked.has(deliverOn) ? deliverOn : "";
 
-  if (!hydrated) return <Skeleton className="h-96" />;
   if (!items.length) {
     return (
       <EmptyState
@@ -127,19 +140,20 @@ export function CheckoutForm({
 
   async function submit(ev: React.FormEvent) {
     ev.preventDefault();
-    if (undeliverable) return;
+    if (undeliverable || sending.current) return;
     const e = validate();
     setErrors(e);
     if (Object.keys(e).length) {
       if (e.customerName || e.phone || e.email) setEditContact(true);
-      document.querySelector(`[data-section="${e.address || e.deliverOn || e.note ? "address" : "contact"}"]`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+      showSection(e.address || e.deliverOn || e.note ? "address" : "contact");
       return;
     }
     if (!profile && !phoneToken) {
-      toast.error("Утасны дугаараа баталгаажуулна уу");
-      document.querySelector('[data-section="contact"]')?.scrollIntoView({ behavior: "smooth" });
+      setErrors({ phone: "Утасны дугаараа SMS кодоор баталгаажуулна уу" });
+      showSection("contact");
       return;
     }
+    sending.current = true;
     setSubmitting(true);
     const payload = {
       customerName: customerName.trim(),
@@ -173,6 +187,7 @@ export function CheckoutForm({
       }
       if (!res.ok) {
         handleError(body);
+        sending.current = false;
         setSubmitting(false);
         return;
       }
@@ -181,6 +196,7 @@ export function CheckoutForm({
       router.push(`/order/${body.orderId}/pay?t=${body.accessToken}`);
     } catch {
       toast.error("Сүлжээнд холбогдож чадсангүй. Захиалга үүссэн эсэхийг «Захиалга шалгах» хэсгээс харна уу.");
+      sending.current = false;
       setSubmitting(false);
     }
   }
@@ -191,6 +207,12 @@ export function CheckoutForm({
         if (body.total != null) setChanged({ server: body.total, base: total });
         // Pull fresh prices into the cart so the lines match the new total.
         void refreshCartPrices();
+        break;
+      case "PHONE_UNVERIFIED":
+        // The SMS proof ran out while the form was open: show the field again.
+        setPhoneToken(null);
+        setErrors((e) => ({ ...e, phone: body.error }));
+        showSection("contact");
         break;
       case "DELIVERY_DAY_INVALID":
       case "DELIVERY_DAY_BLOCKED":
@@ -217,11 +239,9 @@ export function CheckoutForm({
 
   const submitLabel = undeliverable
     ? "Энэ хаяг руу хүргэлт хийхгүй"
-    : submitting
-      ? "Түр хүлээнэ үү…"
-      : newTotal != null
-        ? `Шинэ дүнгээр захиалах · ${formatMNT(newTotal)}`
-        : "Төлбөр төлөх";
+    : newTotal != null
+      ? `Шинэ дүнгээр захиалах · ${formatMNT(newTotal)}`
+      : "Төлбөр төлөх";
 
   return (
     <form onSubmit={submit} className="grid gap-8 pb-24 lg:grid-cols-[1fr_400px] lg:gap-10 lg:pb-0" noValidate>
@@ -409,9 +429,11 @@ export function CheckoutForm({
                     setPhoneToken(null);
                   }}
                   token={phoneToken}
+                  error={errors.phone}
                   onVerified={(p, t) => {
                     setPhone(p);
                     setPhoneToken(t);
+                    setErrors((e) => ({ ...e, phone: undefined }));
                   }}
                 />
               )}
@@ -442,7 +464,7 @@ export function CheckoutForm({
             <li key={i.key} className="flex gap-3">
               {i.imageUrl ? (
                 // eslint-disable-next-line @next/next/no-img-element
-                <img src={i.imageUrl} alt="" className="size-14 shrink-0 rounded object-cover" />
+                <img src={i.imageUrl} alt="" className="size-14 shrink-0 rounded bg-photo object-cover" />
               ) : null}
               <span className="flex-1">
                 {i.name} × {i.quantity}
@@ -498,7 +520,7 @@ export function CheckoutForm({
           </div>
         ) : null}
 
-        <Button type="submit" size="lg" block disabled={submitting || undeliverable} className="hidden lg:flex">
+        <Button type="submit" size="lg" block disabled={undeliverable} loading={submitting} className="hidden lg:flex">
           {submitLabel}
         </Button>
         <p className="text-center text-[12px] text-muted-foreground">
@@ -520,11 +542,35 @@ export function CheckoutForm({
           <span className="text-xs text-muted-foreground">{addressKnown ? "Нийт төлөх дүн" : "Хүргэлтгүй дүн"}</span>
           <span className="font-bold">{formatMNT(newTotal ?? total)}</span>
         </div>
-        <Button type="submit" size="lg" disabled={submitting || undeliverable}>
-          {undeliverable ? "Хүргэлтгүй" : submitting ? "Түр хүлээнэ үү…" : "Төлбөр төлөх"}
+        <Button type="submit" size="lg" disabled={undeliverable} loading={submitting}>
+          {undeliverable ? "Хүргэлтгүй" : "Төлбөр төлөх"}
         </Button>
       </div>
     </form>
+  );
+}
+
+/** Bring a section with a mistake into view, with the cursor in its first bad field. */
+function showSection(name: "address" | "contact") {
+  // After the render that marks the fields.
+  requestAnimationFrame(() => {
+    const section = document.querySelector<HTMLElement>(`[data-section="${name}"]`);
+    section?.scrollIntoView({ behavior: "smooth", block: "start" });
+    // The default focus scroll would cut the smooth one short.
+    section?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus({ preventScroll: true });
+  });
+}
+
+/** Same boxes as the form, so nothing jumps when it arrives. */
+export function CheckoutSkeleton() {
+  return (
+    <div className="grid gap-8 lg:grid-cols-[1fr_400px] lg:gap-10" role="status" aria-label="Ачаалж байна">
+      <div className="flex flex-col gap-6">
+        <Skeleton className="h-96" />
+        <Skeleton className="h-64" />
+      </div>
+      <Skeleton className="h-80" />
+    </div>
   );
 }
 

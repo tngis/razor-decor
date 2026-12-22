@@ -76,7 +76,7 @@ export function CartLines({ compact }: { compact?: boolean }) {
             <Link href={`/products/${i.slug}`} className={cn("shrink-0", off && "opacity-50")}>
               {i.imageUrl ? (
                 // eslint-disable-next-line @next/next/no-img-element
-                <img src={i.imageUrl} alt="" className="size-20 rounded object-cover sm:size-24" />
+                <img src={i.imageUrl} alt="" className="size-20 rounded bg-photo object-cover sm:size-24" />
               ) : (
                 <PicturePlaceholder label="Зураг" className="size-20 sm:size-24" />
               )}

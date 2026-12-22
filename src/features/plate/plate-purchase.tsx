@@ -38,6 +38,7 @@ import { isTextField, keyboardOpen } from "@/lib/keyboard";
 import { cn } from "@/lib/utils";
 import type { Product } from "@/types/domain";
 import { LOGO_REQUEST_MAX, logoSummary } from "./logo-presets";
+import { PHONE_DIGITS, useOwnNumber } from "./own-number";
 import { PresetPicker } from "./preset-picker";
 import {
   MAIN_PLACEHOLDER,
@@ -49,8 +50,6 @@ import {
 type LogoTab = "preset" | "upload" | "text";
 
 type Mode = "phone" | "text";
-
-const PHONE_DIGITS = 8;
 
 /** «99112233» → «9911 2233», as the customer types. */
 function formatPhone(raw: string) {
@@ -102,7 +101,13 @@ export function PlatePurchase({
     ),
   }));
   const [mode, setMode] = useState<Mode>(phoneModeAllowed ? "phone" : "text");
-  const [mainText, setMainText] = useState("");
+  // null until the customer edits it: a signed-in customer starts with their
+  // own number, and one who clears it is not given it back.
+  const [typed, setTyped] = useState<string | null>(null);
+  const ownNumber = useOwnNumber();
+  const mainText = typed ?? (mode === "phone" ? formatPhone(ownNumber) : "");
+  /** Stands in, in grey, for the digits not typed yet. */
+  const sampleNumber = ownNumber || MAIN_PLACEHOLDER;
   const [subText, setSubText] = useState("");
   const [layout, setLayout] = useState<"left" | "top">("top");
   // Three ways to give a logo; only the open tab's choice goes on the plate.
@@ -200,7 +205,7 @@ export function PlatePurchase({
 
   function switchMode(next: Mode) {
     setMode(next);
-    if (next === "phone") setMainText((t) => formatPhone(t));
+    if (next === "phone") setTyped((t) => (t && formatPhone(t)) || null);
     requestAnimationFrame(() => mainRef.current?.focus());
   }
 
@@ -365,10 +370,11 @@ export function PlatePurchase({
           swatch={swatch}
           aspect={aspect}
           mainText={main}
+          sample={mode === "phone" ? sampleNumber : undefined}
           subText={subText}
           logo={plateLogo}
           layout={layout}
-          className="bg-transparent md:aspect-square md:bg-muted md:p-8"
+          className="bg-transparent md:bg-photo md:aspect-square md:p-8"
         />
         <p className="mt-2 hidden text-[13px] text-muted-foreground md:block">
           Бодит бүтээгдэхүүн өнгө, фонтын хувьд бага зэрэг ялгаатай байж болно.
@@ -436,39 +442,53 @@ export function PlatePurchase({
                 ? counter(phoneDigits, PHONE_DIGITS)
                 : counter(main.length, cfg.mainMax)}
             </div>
-            <Input
-              ref={mainRef}
-              id={ids.main}
-              value={mainText}
-              onChange={(e) =>
-                setMainText(
-                  mode === "phone"
-                    ? formatPhone(e.target.value)
-                    : e.target.value,
-                )
-              }
-              placeholder={
-                mode === "phone" ? MAIN_PLACEHOLDER : "Жишээ: BAT 1987"
-              }
-              inputMode={mode === "phone" ? "numeric" : "text"}
-              autoComplete={mode === "phone" ? "tel-national" : "off"}
-              enterKeyHint="next"
-              onFocus={(e) =>
-                keepVisibleBelow(e.currentTarget, previewRef.current)
-              }
-              maxLength={mode === "phone" ? PHONE_DIGITS + 1 : cfg.mainMax + 10}
-              className="h-12 font-display text-xl tracking-[0.06em] placeholder:font-sans placeholder:text-base placeholder:tracking-normal"
-              aria-invalid={
-                (tried && !!mainError) || main.length > cfg.mainMax || undefined
-              }
-              aria-describedby={
-                tried && mainError
-                  ? ids.mainErr
-                  : mode === "text"
-                    ? ids.mainHelp
-                    : undefined
-              }
-            />
+            <div className="relative">
+              <Input
+                ref={mainRef}
+                id={ids.main}
+                value={mainText}
+                onChange={(e) =>
+                  setTyped(
+                    mode === "phone"
+                      ? formatPhone(e.target.value)
+                      : e.target.value,
+                  )
+                }
+                placeholder={mode === "phone" ? undefined : "Жишээ: BAT 1987"}
+                inputMode={mode === "phone" ? "numeric" : "text"}
+                autoComplete={mode === "phone" ? "tel-national" : "off"}
+                enterKeyHint="next"
+                onFocus={(e) =>
+                  keepVisibleBelow(e.currentTarget, previewRef.current)
+                }
+                maxLength={
+                  mode === "phone" ? PHONE_DIGITS + 1 : cfg.mainMax + 10
+                }
+                className="h-12 font-display text-xl tracking-[0.06em] placeholder:font-sans placeholder:text-base placeholder:tracking-normal"
+                aria-invalid={
+                  (tried && !!mainError) ||
+                  main.length > cfg.mainMax ||
+                  undefined
+                }
+                aria-describedby={
+                  tried && mainError
+                    ? ids.mainErr
+                    : mode === "text"
+                      ? ids.mainHelp
+                      : undefined
+                }
+              />
+              {/* The rest of the eight digits, grey, right after what is typed. */}
+              {mode === "phone" ? (
+                <span
+                  aria-hidden
+                  className="pointer-events-none absolute inset-0 flex items-center whitespace-pre border border-transparent px-3.5 font-display text-xl tracking-[0.06em] text-muted-foreground/70"
+                >
+                  <span className="invisible">{mainText}</span>
+                  {formatPhone(sampleNumber).slice(mainText.length)}
+                </span>
+              ) : null}
+            </div>
             {tried && mainError ? (
               <p id={ids.mainErr} role="alert" className="text-sm text-danger">
                 {mainError}

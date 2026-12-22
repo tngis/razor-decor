@@ -26,10 +26,10 @@ export default async function PointsPage() {
   return (
     <div className="flex flex-col gap-8">
       <h1 className="text-[34px] font-bold">Урамшууллын оноо</h1>
-      <div className="flex flex-col gap-1 rounded bg-inverse p-6 text-inverse-foreground">
-        <span className="text-sm text-inverse-muted">Үлдэгдэл</span>
+      <div className="flex flex-col gap-1 rounded bg-muted p-6">
+        <span className="text-sm text-muted-foreground">Үлдэгдэл</span>
         <span className="font-display text-5xl font-bold">{profile.pointsBalance.toLocaleString("mn-MN")}</span>
-        <span className="text-sm text-inverse-muted">= {formatMNT(profile.pointsBalance)}</span>
+        <span className="text-sm text-muted-foreground">= {formatMNT(profile.pointsBalance)}</span>
       </div>
       <section className="rounded bg-muted p-5 text-[15px] leading-relaxed">
         <h2 className="mb-2 text-xl font-semibold">Оноо хэрхэн цуглуулах вэ</h2>

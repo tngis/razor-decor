@@ -22,19 +22,20 @@ export function Skeleton({ className, ...props }: React.ComponentProps<"div">) {
   return <div className={cn("animate-pulse rounded bg-muted", className)} {...props} />;
 }
 
-export function Container({ className, ...props }: React.ComponentProps<"div">) {
-  return <div className={cn("mx-auto w-full max-w-[1280px] px-4 sm:px-8", className)} {...props} />;
+/**
+ * Page widths, the same as Vonscent's: `wide` (1680px) for the header, footer
+ * and product lists, `page` (1408px) for a product, the cart, checkout and the
+ * blog. Text pages set their own narrower max-w.
+ */
+export function Container({ className, size = "wide", ...props }: React.ComponentProps<"div"> & { size?: "wide" | "page" }) {
+  return <div className={cn("mx-auto w-full px-4 md:px-8", size === "wide" ? "max-w-420" : "max-w-352", className)} {...props} />;
 }
 
 /** Image placeholder until real product photography exists. */
-export function PicturePlaceholder({ label, className, dark }: { label: string; className?: string; dark?: boolean }) {
+export function PicturePlaceholder({ label, className }: { label: string; className?: string }) {
   return (
     <div
-      className={cn(
-        "flex items-center justify-center rounded text-center text-[13px]",
-        dark ? "bg-inverse-surface text-inverse-muted" : "bg-muted text-muted-foreground",
-        className,
-      )}
+      className={cn("flex items-center justify-center rounded bg-muted text-center text-[13px] text-muted-foreground", className)}
     >
       {label}
     </div>

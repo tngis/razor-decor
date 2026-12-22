@@ -3,6 +3,7 @@
 import { X } from "lucide-react";
 import { Dialog as D } from "radix-ui";
 import { cn } from "@/lib/utils";
+import { VisibleArea } from "./visible-area";
 
 export const Sheet = D.Root;
 export const SheetTrigger = D.Trigger;
@@ -11,12 +12,12 @@ export const SheetClose = D.Close;
 const sides = {
   right: "inset-y-0 right-0 h-full w-full max-w-md border-l data-[state=open]:animate-in",
   left: "inset-y-0 left-0 h-full w-full max-w-sm border-r",
-  bottom: "inset-x-0 bottom-0 max-h-[88vh] rounded-t-lg border-t",
+  bottom: "inset-x-0 bottom-0 max-h-[88vh] rounded-t-lg border-t in-data-keyboard:bottom-[var(--vv-bottom)] in-data-keyboard:max-h-[calc(var(--vv-height)-0.5rem)]",
   center:
-    "left-1/2 top-1/2 w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 rounded-lg border max-h-[90vh]",
+    "left-1/2 top-1/2 w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 rounded-lg border max-h-[90vh] in-data-keyboard:top-[var(--vv-middle)] in-data-keyboard:max-h-[calc(var(--vv-height)-1rem)]",
   /** Bottom sheet on a phone, centred dialog from `sm` up. */
   responsive:
-    "inset-x-0 bottom-0 max-h-[88vh] rounded-t-lg border-t sm:inset-x-auto sm:bottom-auto sm:left-1/2 sm:top-1/2 sm:w-[calc(100%-2rem)] sm:max-w-lg sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-lg sm:border sm:max-h-[90vh]",
+    "inset-x-0 bottom-0 max-h-[88vh] rounded-t-lg border-t max-sm:in-data-keyboard:bottom-[var(--vv-bottom)] max-sm:in-data-keyboard:max-h-[calc(var(--vv-height)-0.5rem)] sm:inset-x-auto sm:bottom-auto sm:left-1/2 sm:top-1/2 sm:w-[calc(100%-2rem)] sm:max-w-lg sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-lg sm:border sm:max-h-[90vh]",
 };
 
 export function SheetContent({
@@ -41,6 +42,7 @@ export function SheetContent({
       <D.Content
         className={cn("fixed z-50 flex flex-col overflow-hidden bg-background shadow-xl", sides[side], className)}
       >
+        <VisibleArea />
         <div className="flex items-center justify-between gap-4 border-b px-5 py-4">
           {heading ? (
             <>
@@ -59,7 +61,7 @@ export function SheetContent({
         ) : (
           <D.Description className="sr-only">{title}</D.Description>
         )}
-        <div className="flex-1 overflow-y-auto">{children}</div>
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">{children}</div>
       </D.Content>
     </D.Portal>
   );

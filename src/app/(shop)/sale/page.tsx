@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Container, EmptyState } from "@/components/ui/misc";
 import { ProductGrid } from "@/features/catalog/components/product-card";
-import { Breadcrumbs } from "@/features/catalog/components/product-listing";
+import { Breadcrumbs } from "@/features/catalog/components/breadcrumbs";
 import { getAllProducts } from "@/features/catalog/queries";
 import { SaleCountdown } from "@/features/sale-events/countdown";
 import { getLiveSaleEvents, isSaleEventsEnabled } from "@/features/sale-events/queries";

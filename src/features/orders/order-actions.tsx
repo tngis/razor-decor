@@ -79,7 +79,7 @@ export function ReviewDialog({ items, reviewedIds }: { items: Item[]; reviewedId
           <Field label="Сэтгэгдэл (заавал биш)" htmlFor="review-body">
             <Textarea id="review-body" value={body} onChange={(e) => setBody(e.target.value)} maxLength={1000} />
           </Field>
-          <Button type="submit" size="lg" disabled={busy}>
+          <Button type="submit" size="lg" loading={busy}>
             Илгээх
           </Button>
         </form>
@@ -135,7 +135,7 @@ export function ReturnDialog({ orderId, items }: { orderId: string; items: Item[
             <Textarea id="return-reason" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={1000} />
           </Field>
           <p className="text-[13px] text-muted-foreground">Хувийн тохиргоотой (дугаарын хавтан г.м.) бараа буцаагдахгүй.</p>
-          <Button type="submit" size="lg" disabled={busy}>
+          <Button type="submit" size="lg" loading={busy}>
             Илгээх
           </Button>
         </form>

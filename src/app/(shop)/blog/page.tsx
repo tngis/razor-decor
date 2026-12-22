@@ -23,7 +23,7 @@ export default async function BlogPage({ searchParams }: PageProps<"/blog">) {
   if (page > pages) notFound();
 
   return (
-    <Container className="flex flex-col gap-10 py-10 md:py-14">
+    <Container size="page" className="flex flex-col gap-10 py-10 md:py-14">
       <header className="flex max-w-2xl flex-col gap-3">
         <h1 className="text-[34px] font-bold md:text-[44px]">Блог</h1>
         <p className="text-lg text-muted-foreground">Төмөр урлал, машины чимэглэл, арчилгааны зөвлөгөө болон манай үйлдвэрийн шинэ мэдээ.</p>

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Container, EmptyState } from "@/components/ui/misc";
 import { ProductGrid } from "@/features/catalog/components/product-card";
+import { categoryHref } from "@/features/catalog/filter";
 import { getAllProducts, getCategories, getFeaturedProducts } from "@/features/catalog/queries";
 import { searchProducts } from "@/features/catalog/search";
 import { isSearchable, MAX_SEARCH_LENGTH, MIN_SEARCH_LENGTH } from "@/lib/search";
@@ -24,7 +25,7 @@ export default async function SearchPage({ searchParams }: PageProps<"/search">)
         </p>
       ) : null}
       {results.length ? (
-        <ProductGrid products={results} />
+        <ProductGrid products={results} lead={5} />
       ) : (
         <>
           <EmptyState
@@ -33,7 +34,7 @@ export default async function SearchPage({ searchParams }: PageProps<"/search">)
             action={
               <div className="flex flex-wrap justify-center gap-2">
                 {categories.map((c) => (
-                  <Link key={c.slug} href={`/category/${c.slug}`} className="rounded border border-border-strong px-4 py-2.5 text-sm font-medium hover:border-foreground">
+                  <Link key={c.slug} href={categoryHref(c.slug)} className="rounded border border-border-strong px-4 py-2.5 text-sm font-medium hover:border-foreground">
                     {c.name}
                   </Link>
                 ))}

@@ -81,8 +81,8 @@ function DialogBody({
         <Button type="button" variant="ghost" onClick={onCancel}>
           Болих
         </Button>
-        <Button type="submit" disabled={busy}>
-          {busy ? "Түр хүлээнэ үү…" : submitLabel}
+        <Button type="submit" loading={busy}>
+          {submitLabel}
         </Button>
       </div>
     </form>

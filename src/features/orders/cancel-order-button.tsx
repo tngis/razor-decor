@@ -27,7 +27,7 @@ export function CancelOrderButton({ orderId }: { orderId: string }) {
                 </Button>
                 <Button
                   variant="danger"
-                  disabled={pending}
+                  loading={pending}
                   onClick={() =>
                     start(async () => {
                       const r = await cancelMyOrder(orderId);

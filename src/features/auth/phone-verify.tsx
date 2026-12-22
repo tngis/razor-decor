@@ -8,6 +8,9 @@ import { MN_PHONE_RE, normalizePhone } from "@/lib/phone";
 import { OtpInput } from "./otp-input";
 import { ResendButton } from "./resend-timer";
 
+/** `fetch` rejects with an English TypeError when the network is down. */
+const message = (e: unknown) => (e instanceof TypeError ? "Сүлжээнд холбогдож чадсангүй. Дахин оролдоно уу." : (e as Error).message);
+
 type Purpose = "guest_checkout" | "cnc" | "track";
 
 /**
@@ -19,12 +22,15 @@ export function PhoneVerify({
   onPhoneChange,
   token,
   onVerified,
+  error: outerError,
 }: {
   purpose: Purpose;
   phone: string;
   onPhoneChange: (p: string) => void;
   token: string | null;
   onVerified: (phone: string, token: string) => void;
+  /** What the surrounding form has to say about this field. */
+  error?: string;
 }) {
   const id = useId();
   const [step, setStep] = useState<"phone" | "code">("phone");
@@ -57,13 +63,13 @@ export function PhoneVerify({
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ phone, purpose }),
       });
-      const body = await res.json();
-      if (!res.ok) throw new Error(body.error);
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error ?? "Алдаа гарлаа. Дахин оролдоно уу.");
       setStep("code");
       setSentAt(Date.now());
       setCode("");
     } catch (e) {
-      setError((e as Error).message);
+      setError(message(e));
     } finally {
       setBusy(false);
     }
@@ -78,11 +84,11 @@ export function PhoneVerify({
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ phone, purpose, code: c }),
       });
-      const body = await res.json();
-      if (!res.ok) throw new Error(body.error);
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error ?? "Алдаа гарлаа. Дахин оролдоно уу.");
       onVerified(normalizePhone(phone), body.token);
     } catch (e) {
-      setError((e as Error).message);
+      setError(message(e));
       setCode("");
     } finally {
       setBusy(false);
@@ -106,9 +112,10 @@ export function PhoneVerify({
               setStep("phone");
             }}
             aria-describedby={`${id}-hint`}
+            aria-invalid={!!outerError || undefined}
           />
           {step === "phone" ? (
-            <Button type="button" variant="outline" onClick={send} disabled={!valid || busy} className="shrink-0">
+            <Button type="button" variant="outline" onClick={send} disabled={!valid} loading={busy} className="shrink-0">
               Код авах
             </Button>
           ) : null}
@@ -124,7 +131,7 @@ export function PhoneVerify({
           <ResendButton onResend={send} startedAt={sentAt} />
         </div>
       ) : null}
-      <FieldError>{error}</FieldError>
+      <FieldError>{error ?? outerError}</FieldError>
     </div>
   );
 }

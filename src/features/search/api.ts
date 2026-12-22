@@ -1,5 +1,6 @@
 import "server-only";
 import { getPublishedPosts, isBlogEnabled } from "@/features/blog/queries";
+import { categoryHref } from "@/features/catalog/filter";
 import { getAllProducts, getCategories } from "@/features/catalog/queries";
 import { isSoldOut, searchProducts } from "@/features/catalog/search";
 import { productSale } from "@/features/sale-events/types";
@@ -62,7 +63,7 @@ export async function globalSearch(query: string): Promise<SearchResponse> {
         ...BASE,
         kind: "category",
         id: c.id,
-        href: `/category/${c.slug}`,
+        href: categoryHref(c.slug),
         title: c.name,
         imageUrl: c.imageUrl,
         itemCount: products.filter((p) => p.category?.slug === c.slug).length,

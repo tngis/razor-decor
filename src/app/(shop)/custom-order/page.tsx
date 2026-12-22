@@ -6,7 +6,7 @@ export const metadata: Metadata = { title: "Захиалгат ба бөөний
 
 export default function CustomOrderPage() {
   return (
-    <ProsePage title="Захиалгат ба бөөний хүсэлт" lead="Хашаа, хаалга, тусгай хэмжээний бүтээгдэхүүн болон байгууллагын бөөний захиалгыг хүлээн авна. 1–2 хоногт холбогдоно.">
+    <ProsePage className="max-w-2xl" title="Захиалгат ба бөөний хүсэлт" lead="Хашаа, хаалга, тусгай хэмжээний бүтээгдэхүүн болон байгууллагын бөөний захиалгыг хүлээн авна. 1–2 хоногт холбогдоно.">
       <CustomRequestForm />
     </ProsePage>
   );

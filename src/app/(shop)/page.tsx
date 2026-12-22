@@ -4,8 +4,9 @@ import { Fragment } from "react";
 import { Button } from "@/components/ui/button";
 import { Container, PicturePlaceholder } from "@/components/ui/misc";
 import { HOME_BLOCK_META, type HomeSection } from "@/features/admin/content/home-sections";
-import { HeroSlider } from "@/features/admin/content/hero-slider";
+import { HeroCards } from "@/features/admin/content/hero-cards";
 import { ProductGrid } from "@/features/catalog/components/product-card";
+import { categoryHref } from "@/features/catalog/filter";
 import {
   getBestSellers,
   getCategories,
@@ -31,7 +32,9 @@ export default async function HomePage() {
 
   return (
     <>
-      <HeroSlider slides={slides} />
+      <Container className="pt-4 md:pt-6">
+        <HeroCards slides={slides} cncEnabled={flags.cnc_orders} />
+      </Container>
       {blocks.map((b) => <Fragment key={b.key}>{b.node}</Fragment>)}
       <div className="pb-14 md:pb-16" />
     </>
@@ -54,7 +57,7 @@ async function renderBlock(s: HomeSection, categories: Category[], cncEnabled: b
     case "category_products": {
       const cat = categories.find((c) => c.id === s.categoryId);
       if (!cat) return null;
-      return <ProductsBlock title={s.title || cat.name} products={await getCategoryProducts(cat.slug, limit)} href={`/category/${cat.slug}`} />;
+      return <ProductsBlock title={s.title || cat.name} products={await getCategoryProducts(cat.slug, limit)} href={categoryHref(cat.slug)} />;
     }
     case "factory_banner":
       return <FactoryBanner title={title} />;
@@ -65,16 +68,16 @@ async function renderBlock(s: HomeSection, categories: Category[], cncEnabled: b
 
 function CategoriesBlock({ title, categories }: { title: string; categories: Category[] }) {
   return (
-    <Container className="pt-14 md:pt-16">
-      <h2 className="mb-6 text-[28px] font-semibold md:text-[33px]">{title}</h2>
+    <Container className="pt-8 md:pt-10">
+      <h2 className="mb-4 text-[28px] font-semibold md:mb-5 md:text-[33px]">{title}</h2>
       <div className="-mx-4 flex snap-x snap-mandatory scroll-px-4 gap-3 overflow-x-auto px-4 pb-2 [scrollbar-width:none] sm:mx-0 sm:grid sm:grid-cols-3 sm:gap-5 sm:overflow-visible sm:px-0 sm:pb-0">
         {categories.map((c) => (
-          <Link key={c.slug} href={`/category/${c.slug}`} className="group flex w-[72%] shrink-0 snap-start flex-col gap-3 sm:w-auto sm:gap-3.5">
+          <Link key={c.slug} href={categoryHref(c.slug)} className="group flex w-[72%] shrink-0 snap-start flex-col gap-3 sm:w-auto sm:gap-3.5">
             {c.imageUrl ? (
               // eslint-disable-next-line @next/next/no-img-element
-              <img src={c.imageUrl} alt="" className="aspect-[3/2] w-full rounded object-cover" />
+              <img src={c.imageUrl} alt="" className="aspect-[2/1] w-full rounded object-cover" />
             ) : (
-              <PicturePlaceholder label="Ангиллын зураг" className="aspect-[3/2] w-full group-hover:bg-border" />
+              <PicturePlaceholder label="Ангиллын зураг" className="aspect-[2/1] w-full group-hover:bg-border" />
             )}
             <span className="flex items-center justify-between text-base font-semibold sm:text-lg">
               {c.name} <ArrowRight className="size-5" aria-hidden />
@@ -103,16 +106,16 @@ function ProductsBlock({ title, products, href }: { title: string; products: Pro
 
 function FactoryBanner({ title }: { title: string }) {
   return (
-    <section className="mt-16 bg-inverse text-inverse-foreground md:mt-20">
+    <section className="mt-16 bg-muted md:mt-20">
       <Container className="grid md:grid-cols-2">
-        <PicturePlaceholder dark label="Үйлдвэрийн зураг: гагнуур, зүсэлт" className="-mx-4 min-h-[280px] rounded-none sm:-mx-8 md:mx-0 md:min-h-[420px]" />
+        <PicturePlaceholder label="Үйлдвэрийн зураг: гагнуур, зүсэлт" className="-mx-4 min-h-[280px] rounded-none bg-border md:mx-0 md:min-h-[420px]" />
         <div className="flex flex-col justify-center gap-4 py-12 md:pl-14">
           <h2 className="text-[34px] font-semibold leading-tight md:text-[44px]">{title}</h2>
-          <p className="max-w-[460px] text-[17px] leading-relaxed text-inverse-muted">
+          <p className="max-w-[460px] text-[17px] leading-relaxed text-muted-foreground">
             Дизайнаас эцсийн бүтээгдэхүүн хүртэл бид өөрсдөө хийнэ. Бүтээгдэхүүн бүр өнгө, материал, хэмжээний сонголттой.
           </p>
-          <p className="mt-3 border-t border-inverse-border pt-5 text-[15px] text-inverse-muted">
-            Худалдан авалт бүрт <strong className="text-inverse-foreground">1% оноо</strong> цуглуулж, дараагийн
+          <p className="mt-3 border-t border-border-strong pt-5 text-[15px] text-muted-foreground">
+            Худалдан авалт бүрт <strong className="text-foreground">1% оноо</strong> цуглуулж, дараагийн
             захиалгадаа хасуулна.
           </p>
         </div>

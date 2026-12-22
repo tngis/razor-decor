@@ -5,7 +5,7 @@ import { createPublicClient } from "@/lib/supabase/public";
 import type { Category, Product, Review } from "@/types/domain";
 import { attachSales } from "@/features/sale-events/queries";
 import { DEFAULT_HOME_SECTIONS, parseHomeSections, type HomeSection } from "@/features/admin/content/home-sections";
-import type { HeroSlideView } from "@/features/admin/content/hero-slider";
+import type { HeroSlideView } from "@/features/admin/content/hero-cards";
 import { demoCategories, demoProducts } from "./demo-data";
 
 const PRODUCT_SELECT = `
@@ -102,6 +102,9 @@ export function mapProduct(r: ProductRow): Product {
   };
 }
 
+/** Pictures shipped with the site (public/categories), used until the category row has its own. */
+const CATEGORY_IMAGES: Record<string, string> = { car: "/categories/car.webp", home: "/categories/home.webp", outdoor: "/categories/outdoor.webp" };
+
 export const getCategories = cache(async (): Promise<Category[]> => {
   if (!isSupabaseConfigured) return demoCategories;
   const { data, error } = await createPublicClient()
@@ -115,7 +118,7 @@ export const getCategories = cache(async (): Promise<Category[]> => {
     slug: c.slug,
     name: c.name,
     description: c.description,
-    imageUrl: c.image_url,
+    imageUrl: c.image_url ?? CATEGORY_IMAGES[c.slug] ?? null,
   }));
 });
 

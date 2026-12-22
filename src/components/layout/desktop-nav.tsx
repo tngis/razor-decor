@@ -3,15 +3,18 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
-import type { Category } from "@/types/domain";
 
-/** Category links; the current one is underlined. */
-export function DesktopNav({ categories }: { categories: Category[] }) {
+const LINKS = [
+  { href: "/products", label: "Бүтээгдэхүүн" },
+  { href: "/cnc", label: "CNC зүсвэр" },
+];
+
+/** Main links; the current one is underlined. Categories are tags on the products page. */
+export function DesktopNav() {
   const pathname = usePathname();
-  const links = [...categories.map((c) => ({ href: `/category/${c.slug}`, label: c.name })), { href: "/cnc", label: "CNC зүсвэр" }];
   return (
-    <nav aria-label="Ангилал" className="hidden items-center gap-6 text-[15px] font-medium lg:flex">
-      {links.map((l) => {
+    <nav aria-label="Үндсэн цэс" className="hidden items-center gap-6 text-[15px] font-medium lg:flex">
+      {LINKS.map((l) => {
         const active = pathname === l.href;
         return (
           <Link

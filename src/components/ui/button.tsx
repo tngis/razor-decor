@@ -1,4 +1,5 @@
 import { cva, type VariantProps } from "class-variance-authority";
+import { Loader2 } from "lucide-react";
 import { Slot } from "radix-ui";
 import { cn } from "@/lib/utils";
 
@@ -7,12 +8,10 @@ export const buttonVariants = cva(
   {
     variants: {
       variant: {
-        primary: "bg-foreground text-background hover:bg-foreground/85",
+        primary: "btn-silver transition-[background-position,filter] duration-700",
         outline: "border-[1.5px] border-foreground bg-transparent text-foreground hover:bg-muted",
         secondary: "bg-muted text-foreground hover:bg-border",
         ghost: "text-foreground hover:bg-muted",
-        inverse: "bg-inverse-foreground text-inverse hover:bg-inverse-foreground/85",
-        "inverse-outline": "border-[1.5px] border-inverse-foreground text-inverse-foreground hover:bg-inverse-foreground/10",
         link: "h-auto px-0 underline underline-offset-4 hover:text-muted-foreground",
         danger: "bg-danger text-white hover:bg-danger/85",
       },
@@ -28,9 +27,28 @@ export const buttonVariants = cva(
   },
 );
 
-type ButtonProps = React.ComponentProps<"button"> & VariantProps<typeof buttonVariants> & { asChild?: boolean };
+type ButtonProps = React.ComponentProps<"button"> & VariantProps<typeof buttonVariants> & { asChild?: boolean; loading?: boolean };
 
-export function Button({ className, variant, size, block, asChild, ...props }: ButtonProps) {
+/**
+ * `loading` puts a spinner over the label and blocks further presses. The
+ * label keeps its place, so the button does not change size mid-click
+ * (Vonscent LoadingButton). Not for `asChild`.
+ */
+export function Button({ className, variant, size, block, asChild, loading, ...props }: ButtonProps) {
+  if (loading !== undefined && !asChild) {
+    const { children, disabled, ...rest } = props;
+    return (
+      <button className={cn(buttonVariants({ variant, size, block }), "relative", className)} disabled={disabled || loading} aria-busy={loading || undefined} {...rest}>
+        <span className={cn("inline-flex items-center justify-center gap-2", loading && "invisible")}>{children}</span>
+        {loading ? (
+          <span className="absolute inset-0 flex items-center justify-center">
+            <Loader2 className="animate-spin" aria-hidden />
+            <span className="sr-only">Түр хүлээнэ үү</span>
+          </span>
+        ) : null}
+      </button>
+    );
+  }
   const Comp = asChild ? Slot.Root : "button";
   return <Comp className={cn(buttonVariants({ variant, size, block }), className)} {...props} />;
 }

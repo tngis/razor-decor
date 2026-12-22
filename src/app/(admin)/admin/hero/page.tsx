@@ -2,7 +2,7 @@ import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Badge, EmptyState } from "@/components/ui/misc";
 import { HeroRowActions } from "@/features/admin/content/hero-row-actions";
-import { HeroSlider, type HeroSlideView } from "@/features/admin/content/hero-slider";
+import { HeroCards, type HeroSlideView } from "@/features/admin/content/hero-cards";
 import { HERO_STATUS_LABEL, heroStatus, type HeroSlideRow, type HeroStatus } from "@/features/admin/content/schemas";
 import { requireRole } from "@/lib/auth";
 import { formatDateTime } from "@/lib/format";
@@ -33,7 +33,7 @@ export default async function AdminHeroPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-3xl font-bold">Hero слайд</h1>
-          <p className="text-sm text-muted-foreground">Нүүр хуудасны дээд хэсгийн слайдууд. Идэвхтэй, хугацаандаа байгаа слайдууд дарааллаараа эргэлдэнэ.</p>
+          <p className="text-sm text-muted-foreground">Нүүр хуудасны дээд хоёр карт. Эхний слайд зүүн талын танилцуулга, дараагийнх нь баруун талын сурталчилгаа болно. Сурталчилгаа олон бол ээлжилж харагдана.</p>
         </div>
         <Button asChild>
           <Link href="/admin/hero/new">Слайд нэмэх</Link>
@@ -42,11 +42,10 @@ export default async function AdminHeroPage() {
 
       <section className="flex flex-col gap-2">
         <h2 className="text-lg font-semibold">Одоо харагдаж буй байдал</h2>
-        <div className="overflow-hidden rounded border">
-          <HeroSlider slides={live} preview />
-        </div>
+        <HeroCards slides={live} preview />
+        {live.length === 1 ? <p className="text-sm text-muted-foreground">Хоёр дахь слайд нэмэх хүртэл баруун талд үндсэн сурталчилгаа харагдана.</p> : null}
         {!live.length ? (
-          <p className="text-sm text-muted-foreground">Идэвхтэй слайд байхгүй тул анхны (үндсэн) hero харагдаж байна.</p>
+          <p className="text-sm text-muted-foreground">Идэвхтэй слайд байхгүй тул үндсэн хоёр карт харагдаж байна.</p>
         ) : null}
         <p className="text-xs text-muted-foreground">Дэлгүүрийн нүүр хуудас 5 минут хүртэл кэшлэгддэг тул товлосон слайд хэдэн минутын зөрүүтэй гарч болно.</p>
       </section>
@@ -83,7 +82,7 @@ export default async function AdminHeroPage() {
           })}
         </ul>
       ) : (
-        <EmptyState title="Слайд алга" description="Эхний слайдаа нэмээрэй. Нэмэх хүртэл нүүр хуудсанд үндсэн hero харагдана." />
+        <EmptyState title="Слайд алга" description="Эхний слайдаа нэмээрэй. Нэмэх хүртэл нүүр хуудсанд үндсэн хоёр карт харагдана." />
       )}
       <p className="text-xs text-muted-foreground">Цагийг Улаанбаатарын цагаар харуулав.</p>
     </div>

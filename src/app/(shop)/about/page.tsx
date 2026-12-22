@@ -8,7 +8,7 @@ export const metadata: Metadata = { title: "Бидний тухай" };
 
 export default function AboutPage() {
   return (
-    <ProsePage title="Бидний тухай" lead="Razor Decor бол өөрсдийн үйлдвэрт төмөр бүтээгдэхүүн зохион бүтээж, үйлдвэрлэдэг монгол брэнд.">
+    <ProsePage className="max-w-4xl" title="Бидний тухай" lead="Razor Decor бол өөрсдийн үйлдвэрт төмөр бүтээгдэхүүн зохион бүтээж, үйлдвэрлэдэг монгол брэнд.">
       <PicturePlaceholder label="Үйлдвэрийн зураг" className="aspect-[16/9] w-full" />
       <h2>Үйлдвэрлэлийн процесс</h2>
       <p>[Дизайн → лазер/CNC зүсэлт → гагнуур → нунтаг будаг → чанарын шалгалт. Агуулгыг дараа оруулна.]</p>

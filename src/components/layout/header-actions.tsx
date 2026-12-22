@@ -22,7 +22,6 @@ export function HeaderActions() {
   return (
     <div className="flex items-center sm:gap-1">
       {user ? <NotificationBell key={user.id} userId={user.id} /> : null}
-      <ProfileMenu />
       {hideCart ? null : (
         <button
           type="button"
@@ -38,6 +37,7 @@ export function HeaderActions() {
           ) : null}
         </button>
       )}
+      <ProfileMenu />
     </div>
   );
 }

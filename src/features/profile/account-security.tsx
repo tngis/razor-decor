@@ -1,11 +1,13 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Field, Textarea } from "@/components/ui/input";
 import { Sheet, SheetContent } from "@/components/ui/sheet";
+import { clearCheckoutDraft } from "@/features/checkout/draft";
 import { createClient } from "@/lib/supabase/client";
 import { cancelAccountDeletion, requestAccountDeletion } from "./actions";
 
@@ -21,6 +23,18 @@ export function AccountSecurity({ deletionRequestedAt }: { deletionRequestedAt: 
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
+          <p className="font-semibold">Нууц код</p>
+          <p className="text-sm text-muted-foreground">SMS кодоор баталгаажуулаад шинэ 4 оронтой код тохируулна.</p>
+        </div>
+        <Button variant="outline" size="sm" asChild>
+          <Link href="/forgot-password?next=/account">Нууц код солих</Link>
+        </Button>
+      </div>
+
+      <hr className="border-border" />
+
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
           <p className="font-semibold">Гарах</p>
           <p className="text-sm text-muted-foreground">Энэ төхөөрөмж дээрх нэвтрэлтийг дуусгана.</p>
         </div>
@@ -29,6 +43,7 @@ export function AccountSecurity({ deletionRequestedAt }: { deletionRequestedAt: 
           size="sm"
           onClick={async () => {
             await createClient().auth.signOut();
+            clearCheckoutDraft();
             router.replace("/");
             router.refresh();
           }}

@@ -5,7 +5,7 @@ import { BlogPostCard } from "@/features/blog/components/post-card";
 import { RichText } from "@/features/blog/components/rich-text";
 import { getPublishedPostBySlug, getPublishedSlugs, getRecentPosts, isBlogEnabled } from "@/features/blog/queries";
 import { readingMinutes } from "@/features/blog/schema";
-import { Breadcrumbs } from "@/features/catalog/components/product-listing";
+import { Breadcrumbs } from "@/features/catalog/components/breadcrumbs";
 import { env } from "@/lib/env";
 import { formatDate } from "@/lib/format";
 import { sanitizeRichText } from "@/lib/sanitize";
@@ -87,7 +87,7 @@ export default async function BlogPostPage({ params }: PageProps<"/blog/[slug]">
 
       {recent.length ? (
         <section className="border-t bg-muted/40">
-          <Container className="flex flex-col gap-8 py-12">
+          <Container size="page" className="flex flex-col gap-8 py-12">
             <h2 className="text-2xl font-semibold">Бусад нийтлэл</h2>
             <div className="grid gap-x-8 gap-y-10 sm:grid-cols-2 lg:grid-cols-3">
               {recent.map((p) => (

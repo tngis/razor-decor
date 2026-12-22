@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
+import { clearCheckoutDraft } from "@/features/checkout/draft";
 import { createClient } from "@/lib/supabase/client";
 import { cn } from "@/lib/utils";
 
@@ -40,6 +41,7 @@ export function AccountNav({ profile = true, notifications = false, points = tru
         className="flex min-h-11 items-center whitespace-nowrap rounded px-3 text-left text-[15px] text-muted-foreground hover:bg-muted"
         onClick={async () => {
           await createClient().auth.signOut();
+          clearCheckoutDraft();
           router.replace("/");
           router.refresh();
         }}
