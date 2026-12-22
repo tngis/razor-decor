@@ -771,25 +771,39 @@ export function PlatePurchase({
   );
 }
 
+/** Distance from the top of the document, ignoring transforms and scrolling. */
+function documentTop(el: HTMLElement) {
+  let y = 0;
+  for (let e: Element | null = el; e instanceof HTMLElement; e = e.offsetParent)
+    y += e.offsetTop;
+  return y;
+}
+
 /**
  * How far to move the preview so it sticks to the visible top edge. Near the
  * top of the page it has not reached that edge yet and must scroll along with
  * the title: shifting it by the whole offset there held it mid-screen.
+ *
+ * Measured in document coordinates on purpose. With the keyboard up, iOS gives
+ * `getBoundingClientRect` relative to the visible area while `sticky` works
+ * from the layout viewport, so mixing the two sends the preview down the page.
  */
-function pinShift(el: HTMLElement, visibleTop: number) {
+function pinShift(el: HTMLElement, vv: VisualViewport) {
   const parent = el.parentElement;
   const title = el.previousElementSibling;
-  if (!parent || !title) return 0;
+  if (!parent || !(title instanceof HTMLElement)) return 0;
   const gap = parseFloat(getComputedStyle(el).top) || 0;
   // Where it would be without sticking: right below the title.
   const natural =
-    title.getBoundingClientRect().bottom +
+    documentTop(title) +
+    title.offsetHeight +
     (parseFloat(getComputedStyle(parent).rowGap) || 0);
-  const stuck = Math.max(natural, gap);
-  const wanted = Math.max(natural, visibleTop + gap);
+  const layoutTop = vv.pageTop - vv.offsetTop;
+  const stuck = Math.max(natural, layoutTop + gap);
+  const wanted = Math.max(natural, vv.pageTop + gap);
   // Never past the end of the form.
-  const room = parent.getBoundingClientRect().bottom - el.offsetHeight - stuck;
-  return Math.max(0, Math.round(Math.min(wanted - stuck, room)));
+  const end = documentTop(parent) + parent.offsetHeight - el.offsetHeight;
+  return Math.max(0, Math.round(Math.min(wanted, end) - stuck));
 }
 
 /**
@@ -813,7 +827,7 @@ function useKeyboardPin(ref: React.RefObject<HTMLElement | null>) {
     const update = () => {
       const off =
         typing && keyboardOpen(vv) && window.innerWidth < 768
-          ? pinShift(el, vv.offsetTop)
+          ? pinShift(el, vv)
           : 0;
       if (off === applied) return;
       applied = off;
@@ -861,14 +875,14 @@ function keepVisibleBelow(field: HTMLElement, preview: HTMLElement | null) {
   window.setTimeout(() => {
     if (document.activeElement !== field) return;
     const vv = window.visualViewport;
-    const top =
-      (vv?.offsetTop ?? 0) + preview.getBoundingClientRect().height + 16;
-    const bottom = (vv ? vv.offsetTop + vv.height : window.innerHeight) - 16;
-    const r = field.getBoundingClientRect();
+    // Positions within the visible area; see pinShift for why not client rects.
+    const top = preview.offsetHeight + 36;
+    const bottom = (vv?.height ?? window.innerHeight) - 16;
+    const y = documentTop(field) - (vv?.pageTop ?? window.scrollY);
     // Already visible: a second movement right after the browser's own reads as
     // a stutter. When it is needed, bring the label above the input along.
-    if (r.top < top || r.bottom > bottom)
-      window.scrollBy({ top: r.top - 32 - top, behavior: "smooth" });
+    if (y < top || y + field.offsetHeight > bottom)
+      window.scrollBy({ top: y - 32 - top, behavior: "smooth" });
   }, 350);
 }
 
