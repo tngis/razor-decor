@@ -772,11 +772,32 @@ export function PlatePurchase({
 }
 
 /**
+ * How far to move the preview so it sticks to the visible top edge. Near the
+ * top of the page it has not reached that edge yet and must scroll along with
+ * the title: shifting it by the whole offset there held it mid-screen.
+ */
+function pinShift(el: HTMLElement, visibleTop: number) {
+  const parent = el.parentElement;
+  const title = el.previousElementSibling;
+  if (!parent || !title) return 0;
+  const gap = parseFloat(getComputedStyle(el).top) || 0;
+  // Where it would be without sticking: right below the title.
+  const natural =
+    title.getBoundingClientRect().bottom +
+    (parseFloat(getComputedStyle(parent).rowGap) || 0);
+  const stuck = Math.max(natural, gap);
+  const wanted = Math.max(natural, visibleTop + gap);
+  // Never past the end of the form.
+  const room = parent.getBoundingClientRect().bottom - el.offsetHeight - stuck;
+  return Math.max(0, Math.round(Math.min(wanted - stuck, room)));
+}
+
+/**
  * With the on-screen keyboard up, iOS (and Android Chrome) shrink only the
  * visual viewport; `sticky` still sticks to the top of the layout viewport,
  * which the browser has panned up out of sight to show the focused field. So
- * the preview vanished exactly while typing. Shift it down by the visual
- * viewport's offset so it sits at the top of what is actually visible.
+ * the preview vanished exactly while typing. Shift it down so it sits at the
+ * top of what is actually visible.
  */
 function useKeyboardPin(ref: React.RefObject<HTMLElement | null>) {
   useEffect(() => {
@@ -792,7 +813,7 @@ function useKeyboardPin(ref: React.RefObject<HTMLElement | null>) {
     const update = () => {
       const off =
         typing && keyboardOpen(vv) && window.innerWidth < 768
-          ? Math.max(0, Math.round(vv.offsetTop))
+          ? pinShift(el, vv.offsetTop)
           : 0;
       if (off === applied) return;
       applied = off;
