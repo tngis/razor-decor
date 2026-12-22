@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Badge, Container } from "@/components/ui/misc";
 import { canAccessCnc } from "@/features/orders/access";
@@ -42,7 +43,7 @@ export default async function CncDetailPage({ params, searchParams }: PageProps<
             {c.quoteNote ? <p className="text-[15px]">{c.quoteNote}</p> : null}
             <div className="flex flex-wrap items-start gap-3">
               <CncPay id={c.id} token={t} />
-              <a href="/contact" className="flex min-h-13 items-center px-2 font-semibold underline underline-offset-4">Асуулт асуух</a>
+              <Link href="/contact" className="flex min-h-13 items-center px-2 font-semibold underline underline-offset-4">Асуулт асуух</Link>
             </div>
           </section>
         ) : null}

@@ -34,6 +34,7 @@ import {
 import { UPLOAD_RULES, validateUpload } from "@/features/uploads/rules";
 import { uploadFile } from "@/features/uploads/upload";
 import { formatMNT } from "@/lib/format";
+import { isTextField, keyboardOpen } from "@/lib/keyboard";
 import { cn } from "@/lib/utils";
 import type { Product } from "@/types/domain";
 import { LOGO_REQUEST_MAX, logoSummary } from "./logo-presets";
@@ -358,7 +359,7 @@ export function PlatePurchase({
       {/* Live preview: only the plate card sticks, under the header (or the top edge once the header is away). */}
       <div
         ref={previewRef}
-        className="sticky top-[calc(var(--header-offset)+0.75rem)] z-20 self-start transition-[top] duration-300 ease-out md:top-[calc(var(--header-offset)+1.5rem)] md:col-start-1 md:row-span-2 md:row-start-1"
+        className="sticky top-[calc(var(--header-offset)+0.75rem)] z-20 self-start transition-[top] duration-300 ease-out in-data-keyboard:transition-none md:top-[calc(var(--header-offset)+1.5rem)] md:col-start-1 md:row-span-2 md:row-start-1"
       >
         <PlatePreview
           swatch={swatch}
@@ -763,17 +764,11 @@ export function PlatePurchase({
       </div>
 
       {/* Phone: sticky buy bar, same as the standard product page. */}
-      <div className="fixed inset-x-0 bottom-0 z-30 flex gap-3 border-t bg-background p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:hidden">
+      <div className="fixed inset-x-0 bottom-0 z-30 flex in-data-keyboard:hidden gap-3 border-t bg-background p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:hidden">
         {cta}
       </div>
     </div>
   );
-}
-
-const KEYBOARD_MIN_PX = 120;
-
-function keyboardOpen(vv: VisualViewport) {
-  return window.innerHeight - vv.height > KEYBOARD_MIN_PX;
 }
 
 /**
@@ -788,21 +783,48 @@ function useKeyboardPin(ref: React.RefObject<HTMLElement | null>) {
     const vv = window.visualViewport;
     const el = ref.current;
     if (!vv || !el) return;
+    // The viewport's numbers alone cannot be trusted: after the keyboard
+    // closes, iOS 26 may keep reporting the old offset and height, which left
+    // the preview hanging mid-screen. No field in use means no shift.
+    let typing = isTextField(document.activeElement);
+    let applied = 0;
+    let timer: number | undefined;
     const update = () => {
       const off =
-        keyboardOpen(vv) && window.innerWidth < 768
-          ? Math.max(0, vv.offsetTop)
+        typing && keyboardOpen(vv) && window.innerWidth < 768
+          ? Math.max(0, Math.round(vv.offsetTop))
           : 0;
+      if (off === applied) return;
+      applied = off;
       el.style.transform = off ? `translateY(${off}px)` : "";
+    };
+    const onFocusIn = (e: FocusEvent) => {
+      if (!isTextField(e.target)) return;
+      window.clearTimeout(timer);
+      typing = true;
+      update();
+    };
+    // Hold the place until the keyboard has slid away (or focus moved on).
+    const onFocusOut = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        typing = isTextField(document.activeElement);
+        update();
+      }, 300);
     };
     update();
     vv.addEventListener("resize", update);
     vv.addEventListener("scroll", update);
     window.addEventListener("scroll", update, { passive: true });
+    document.addEventListener("focusin", onFocusIn);
+    document.addEventListener("focusout", onFocusOut);
     return () => {
+      window.clearTimeout(timer);
       vv.removeEventListener("resize", update);
       vv.removeEventListener("scroll", update);
       window.removeEventListener("scroll", update);
+      document.removeEventListener("focusin", onFocusIn);
+      document.removeEventListener("focusout", onFocusOut);
       el.style.transform = "";
     };
   }, [ref]);
@@ -816,15 +838,16 @@ function useKeyboardPin(ref: React.RefObject<HTMLElement | null>) {
 function keepVisibleBelow(field: HTMLElement, preview: HTMLElement | null) {
   if (window.innerWidth >= 768 || !preview) return;
   window.setTimeout(() => {
+    if (document.activeElement !== field) return;
     const vv = window.visualViewport;
     const top =
       (vv?.offsetTop ?? 0) + preview.getBoundingClientRect().height + 16;
     const bottom = (vv ? vv.offsetTop + vv.height : window.innerHeight) - 16;
     const r = field.getBoundingClientRect();
-    // Label and counter sit above the input: keep them in view too.
-    const want = r.top - 32;
-    if (want < top || r.bottom > bottom)
-      window.scrollBy({ top: want - top, behavior: "smooth" });
+    // Already visible: a second movement right after the browser's own reads as
+    // a stutter. When it is needed, bring the label above the input along.
+    if (r.top < top || r.bottom > bottom)
+      window.scrollBy({ top: r.top - 32 - top, behavior: "smooth" });
   }, 350);
 }
 

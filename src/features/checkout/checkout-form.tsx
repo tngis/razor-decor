@@ -515,7 +515,7 @@ export function CheckoutForm({
       </aside>
 
       {/* Mobile pay pill */}
-      <div className="fixed inset-x-0 bottom-0 z-30 flex items-center gap-3 border-t bg-background p-3 lg:hidden">
+      <div className="fixed inset-x-0 bottom-0 z-30 flex in-data-keyboard:hidden items-center gap-3 border-t bg-background p-3 lg:hidden">
         <div className="flex flex-1 flex-col">
           <span className="text-xs text-muted-foreground">{addressKnown ? "Нийт төлөх дүн" : "Хүргэлтгүй дүн"}</span>
           <span className="font-bold">{formatMNT(newTotal ?? total)}</span>

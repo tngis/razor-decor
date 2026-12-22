@@ -20,7 +20,9 @@ describe("catalog filters", () => {
   });
 
   it("fuzzy-searches with typos", () => {
-    expect(searchProducts(demoProducts, "дугаар")[0]?.slug).toMatch(/number|plate/);
-    expect(searchProducts(demoProducts, "hubkap").map((p) => p.slug)).toContain("hubcap");
+    expect(searchProducts(demoProducts, "дугаар").products[0]?.slug).toMatch(/number|plate/);
+    const typo = searchProducts(demoProducts, "hubkap");
+    expect(typo.approximate).toBe(true);
+    expect(typo.products.map((p) => p.slug)).toContain("hubcap");
   });
 });

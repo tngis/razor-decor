@@ -1,9 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { isTextField } from "@/lib/keyboard";
 import { cn } from "@/lib/utils";
 
-const TEXT_INPUT = 'input:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=range]), textarea, [contenteditable="true"]';
+/** Long enough for the keyboard to slide away before the header returns. */
+const RETURN_MS = 450;
 
 /**
  * Sticky header that slides away on scroll down and comes back on scroll up
@@ -38,19 +40,22 @@ export function AutoHideHeader({ className, children }: { className?: string; ch
   useEffect(() => {
     const phone = window.matchMedia("(max-width: 767px)");
     const onIn = (e: FocusEvent) => {
-      if (phone.matches && e.target instanceof Element && e.target.matches(TEXT_INPUT) && !e.target.closest("header, [role=dialog]")) {
+      if (phone.matches && isTextField(e.target) && !e.target.closest("header, [role=dialog]")) {
         setTyping(true);
       }
     };
+    let timer: number | undefined;
     // focusout fires before focus lands on the next field: check once it settles.
-    const onOut = () =>
-      requestAnimationFrame(() => {
-        const a = document.activeElement;
-        if (!(a instanceof Element && a.matches(TEXT_INPUT))) setTyping(false);
-      });
+    const onOut = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        if (!isTextField(document.activeElement)) setTyping(false);
+      }, RETURN_MS);
+    };
     document.addEventListener("focusin", onIn);
     document.addEventListener("focusout", onOut);
     return () => {
+      window.clearTimeout(timer);
       document.removeEventListener("focusin", onIn);
       document.removeEventListener("focusout", onOut);
     };
@@ -66,7 +71,7 @@ export function AutoHideHeader({ className, children }: { className?: string; ch
   return (
     <header
       className={cn(
-        "sticky top-0 z-40 transition-transform duration-300 ease-out will-change-transform motion-reduce:transition-none",
+        "sticky top-0 z-40 transition-transform duration-300 ease-out will-change-transform in-data-keyboard:transition-none motion-reduce:transition-none",
         hidden && "-translate-y-full",
         className,
       )}

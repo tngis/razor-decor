@@ -58,6 +58,22 @@
   --font-sans: var(--font-plex), system-ui, sans-serif;
   --font-display: var(--font-oswald), var(--font-plex), sans-serif;
   --radius-DEFAULT: 4px;
+  --animate-fade-in: fade-in 0.15s ease-out;
+  --animate-page-in: fade-in 0.25s ease-out;
+  --animate-search-open: search-open 0.2s ease-out;
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+/* The search panel opens over the header bar as if the bar itself woke up. */
+@keyframes search-open {
+  from {
+    background-color: var(--muted);
+    box-shadow: none;
+  }
 }
 
 @layer base {
@@ -66,6 +82,16 @@
   }
   html {
     -webkit-tap-highlight-color: transparent;
+    overscroll-behavior-x: none;
+    /* Inherited, so every scrolling panel follows the theme too. */
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in oklab, var(--muted-foreground) 40%, transparent) transparent;
+  }
+  /* No sideways page scroll. `clip`, not `hidden`: hidden would turn body
+     into a scroll container and break the sticky header and plate preview. */
+  html,
+  body {
+    overflow-x: clip;
   }
   body {
     background: var(--background);
@@ -80,9 +106,23 @@
     outline: 2px solid var(--foreground);
     outline-offset: 2px;
   }
+  /* Set by the script in app/layout.tsx; without JS the ring always shows. */
+  html[data-focus="pointer"] :focus-visible {
+    outline: none;
+  }
   h1, h2, h3 {
     font-family: var(--font-display);
     letter-spacing: 0.01em;
+  }
+}
+
+/* iOS Safari zooms the page when a focused field's text is under 16px, and
+   stays zoomed after the keyboard closes. Unlayered on purpose, so it beats
+   text-sm / text-xs utilities on fields; deliberately larger fields (text-xl)
+   keep their size. Pinch zoom stays available, unlike maximum-scale=1. */
+@media (pointer: coarse) {
+  :is(input, textarea, select):not(.text-xl) {
+    font-size: 16px;
   }
 }
 

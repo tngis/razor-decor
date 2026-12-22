@@ -28,7 +28,7 @@ export async function proxy(request: NextRequest) {
 
 export const config = {
   matcher: [
-    // Skip static assets, images and the payment/SMS webhooks.
-    "/((?!_next/static|_next/image|favicon.ico|api/qpay/callback|api/auth/sms-hook|api/wesend/webhook|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)",
+    // Skip static assets, images, the payment/SMS webhooks and the CDN-cached search.
+    "/((?!_next/static|_next/image|favicon.ico|api/qpay/callback|api/auth/sms-hook|api/wesend/webhook|api/search|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)",
   ],
 };
