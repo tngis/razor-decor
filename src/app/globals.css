@@ -1,6 +1,8 @@
 @import "tailwindcss";
 
 @custom-variant dark (&:where(.dark, .dark *));
+/* On an admin page. Looked up from the root, so it also holds in dialogs and menus, which open outside the layout. */
+@custom-variant admin (:root:has([data-admin]) &);
 
 /* Razor Decor: black & white, industrial. Tokens follow the approved design. */
 :root {
@@ -17,6 +19,9 @@
   --danger: #b42318;
   --success: #1f7a3a;
   --warning: #9a6700;
+  /* How dark and how light the liquid metal of the logo and outlines gets (0..1), so both stand out from the page. */
+  --metal-dark: 0.03;
+  --metal-light: 0.5;
 }
 
 .dark {
@@ -30,6 +35,8 @@
   --danger: #f97066;
   --success: #4ade80;
   --warning: #facc15;
+  --metal-dark: 0.45;
+  --metal-light: 1;
 }
 
 @theme inline {
@@ -56,7 +63,9 @@
 }
 
 /* The main button: polished silver, the same in both themes. Two layers: a
-   glint that sweeps across on hover, over brushed metal with a bright band. */
+   glint that sweeps across on hover, over brushed metal with a bright band.
+   In the shop liquid metal is drawn over it; this is what shows before that
+   is ready and without WebGL. Buttons in the admin are flat instead (btn-flat). */
 @utility btn-silver {
   color: #111111;
   background-color: #cfcfcb;
@@ -80,6 +89,46 @@
   }
   &:active {
     filter: brightness(0.93);
+  }
+  &:has(> .liquid[data-live]) {
+    background: none;
+    box-shadow: 0 1px 3px rgb(0 0 0 / 0.18);
+    text-shadow: 0 0 3px rgb(255 255 255 / 0.6);
+  }
+}
+
+/* The main button in the admin: one plain colour, black in the light theme and white in the dark. */
+@utility btn-flat {
+  color: var(--background);
+  background: var(--foreground);
+  box-shadow: none;
+  text-shadow: none;
+  @media (hover: hover) {
+    &:hover {
+      background: color-mix(in srgb, var(--foreground) 85%, var(--background));
+    }
+  }
+  &:active {
+    filter: none;
+  }
+}
+
+/* The canvas of components/liquid-metal: over its parent's own background and
+   under its label. `data-live` comes with the first picture; the parent then
+   drops the plain look underneath. */
+.liquid {
+  position: absolute;
+  z-index: -1;
+  max-width: none;
+  pointer-events: none;
+}
+.liquid:not([data-live]) {
+  opacity: 0;
+}
+/* System colours replace the label's own, so the metal must not stay behind it. */
+@media (forced-colors: active) {
+  .liquid {
+    display: none;
   }
 }
 

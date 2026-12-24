@@ -4,6 +4,7 @@ import { ArrowUpDown, ChevronDown } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useEffect, useRef } from "react";
+import { LiquidMetal } from "@/components/liquid-metal/liquid-metal";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/misc";
 import { cn } from "@/lib/utils";
@@ -57,7 +58,8 @@ export function Catalog({ title, categories, items }: { title: string; categorie
     <>
       <h1 className="text-[34px] font-bold leading-tight md:text-[44px]">{category?.name ?? title}</h1>
       <div className="flex items-start gap-2 sm:gap-4">
-        <nav ref={row} aria-label="Ангилал" className="-ml-4 flex min-w-0 flex-1 gap-2 overflow-x-auto pl-4 [scrollbar-width:none] sm:ml-0 sm:flex-wrap sm:pl-0">
+        {/* The space above and below is for the metal's edge, which swells past the chosen tag. */}
+        <nav ref={row} aria-label="Ангилал" className="-my-1 -ml-4 flex min-w-0 flex-1 gap-2 overflow-x-auto py-1 pl-4 [scrollbar-width:none] sm:ml-0 sm:flex-wrap sm:pl-0">
           {[{ slug: null, name: "Бүгд" }, ...categories].map((c) => {
             const on = c.slug === (category?.slug ?? null);
             const href = hrefWith("category", c.slug);
@@ -74,10 +76,11 @@ export function Catalog({ title, categories, items }: { title: string; categorie
                   go(href);
                 }}
                 className={cn(
-                  "flex h-11 shrink-0 items-center whitespace-nowrap rounded border px-4 text-sm font-medium transition-colors",
-                  on ? "border-foreground bg-foreground text-background" : "border-border-strong hover:border-foreground",
+                  "relative isolate flex h-11 shrink-0 items-center whitespace-nowrap rounded border px-4 text-sm font-medium transition-colors",
+                  on ? "border-transparent btn-silver" : "border-border-strong hover:border-foreground",
                 )}
               >
+                {on ? <LiquidMetal /> : null}
                 {c.name}
               </Link>
             );

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { LiquidMetal } from "@/components/liquid-metal/liquid-metal";
 import { Container, EmptyState } from "@/components/ui/misc";
 import { BlogPostCard } from "@/features/blog/components/post-card";
 import { getPublishedPosts, isBlogEnabled } from "@/features/blog/queries";
@@ -51,8 +52,9 @@ export default async function BlogPage({ searchParams }: PageProps<"/blog">) {
               key={n}
               href={n === 1 ? "/blog" : `/blog?page=${n}`}
               aria-current={n === page ? "page" : undefined}
-              className={n === page ? "rounded bg-foreground px-3 py-2 font-semibold text-background" : "rounded px-3 py-2 hover:bg-muted"}
+              className={n === page ? "relative isolate rounded btn-silver px-3 py-2 font-semibold" : "rounded px-3 py-2 hover:bg-muted"}
             >
+              {n === page ? <LiquidMetal /> : null}
               {n}
             </Link>
           ))}

@@ -2,6 +2,7 @@
 
 import { ShoppingBag } from "lucide-react";
 import { usePathname } from "next/navigation";
+import { LiquidMetal } from "@/components/liquid-metal/liquid-metal";
 import { useCart } from "@/features/cart/store";
 import { useHydrated } from "@/features/cart/use-hydrated";
 import { useSession } from "@/features/auth/use-session";
@@ -31,7 +32,8 @@ export function HeaderActions() {
         >
           <ShoppingBag className="size-[22px]" strokeWidth={1.8} />
           {count > 0 ? (
-            <span className="absolute right-1 top-1.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-foreground px-1 text-[11px] font-semibold text-background">
+            <span className="absolute right-1 top-1.5 isolate flex h-[18px] min-w-[18px] items-center justify-center rounded-full btn-silver px-1 text-[11px] font-bold">
+              <LiquidMetal />
               {count}
             </span>
           ) : null}

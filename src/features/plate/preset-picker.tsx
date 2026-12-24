@@ -2,6 +2,7 @@
 
 import { PenLine, Search, X } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
+import { LiquidMetal } from "@/components/liquid-metal/liquid-metal";
 import { cn } from "@/lib/utils";
 import { LogoPresetIcon } from "./logo-icons";
 import { LOGO_GROUPS, type LogoGroup, searchPresets } from "./logo-presets";
@@ -147,7 +148,7 @@ export function PresetPicker({
           <div
             ref={row}
             onScroll={spy}
-            className="relative -mx-1 flex snap-x gap-1.5 overflow-x-auto scroll-px-1 px-1 py-0.5 [scrollbar-width:none]"
+            className="relative -mx-1 -my-0.5 flex snap-x gap-1.5 overflow-x-auto scroll-px-1 px-1 py-1 [scrollbar-width:none]"
             role="radiogroup"
             aria-label="Бэлэн лого"
           >
@@ -163,14 +164,15 @@ export function PresetPicker({
                 // Tapping the chosen one again takes it off.
                 onClick={() => onChange(value === p.id ? null : p.id)}
                 className={cn(
-                  "flex size-12 shrink-0 snap-start items-center justify-center rounded-lg border transition-colors",
+                  "relative isolate flex size-12 shrink-0 snap-start items-center justify-center rounded-lg border transition-colors",
                   // A little air where one group ends and the next begins.
                   i > 0 && found[i - 1].group !== p.group && "ml-3",
                   value === p.id
-                    ? "border-foreground bg-foreground text-background"
+                    ? "border-transparent btn-silver"
                     : "border-border-strong hover:bg-muted",
                 )}
               >
+                {value === p.id ? <LiquidMetal /> : null}
                 <LogoPresetIcon id={p.id} className="size-6" />
               </button>
             ))}

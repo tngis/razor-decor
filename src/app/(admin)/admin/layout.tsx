@@ -15,7 +15,7 @@ export default async function AdminLayout({ children }: LayoutProps<"/admin">) {
   }
   const profile = await requireRole(["operator", "super_admin"]);
   return (
-    <div className="flex min-h-svh flex-col lg:flex-row">
+    <div data-admin className="flex min-h-svh flex-col lg:flex-row">
       <AdminSidebar role={profile.role} />
       {/* `min-w-0`: lg-ийн мөр layout-д flex item нь агуулгын min-content-оос
           нарийсдаггүй — өргөн хүснэгт main-ийг дэлгэцнээс түлхэж гаргадаг. */}

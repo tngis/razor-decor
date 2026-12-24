@@ -1,6 +1,7 @@
 import { ArrowRight } from "lucide-react";
 import Link from "next/link";
 import { Fragment } from "react";
+import { LiquidMetal } from "@/components/liquid-metal/liquid-metal";
 import { Button } from "@/components/ui/button";
 import { Container, PicturePlaceholder } from "@/components/ui/misc";
 import { HOME_BLOCK_META, type HomeSection } from "@/features/admin/content/home-sections";
@@ -108,7 +109,10 @@ function FactoryBanner({ title }: { title: string }) {
   return (
     <section className="mt-16 bg-muted md:mt-20">
       <Container className="grid md:grid-cols-2">
-        <PicturePlaceholder label="Үйлдвэрийн зураг: гагнуур, зүсэлт" className="-mx-4 min-h-[280px] rounded-none bg-border md:mx-0 md:min-h-[420px]" />
+        {/* Molten steel, until there is a photo of the workshop. The gradient is the same steel standing still. */}
+        <div className="relative isolate -mx-4 min-h-[280px] overflow-hidden bg-[linear-gradient(112deg,#0b0b0b,#4a4a48_29%,#e8e8e6_31%,#5c5c5b_41%,#0a0a0a_44%,#2b2522_56%,#c9793f_57%,#0c0b0a_62%,#262b30_74%,#6fb0dd_75%,#0b0c0d_84%,#3a3a39)] md:mx-0 md:min-h-[420px]" aria-hidden>
+          <LiquidMetal kind="pool" />
+        </div>
         <div className="flex flex-col justify-center gap-4 py-12 md:pl-14">
           <h2 className="text-[34px] font-semibold leading-tight md:text-[44px]">{title}</h2>
           <p className="max-w-[460px] text-[17px] leading-relaxed text-muted-foreground">

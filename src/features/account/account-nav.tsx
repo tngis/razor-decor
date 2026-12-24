@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
+import { LiquidMetal } from "@/components/liquid-metal/liquid-metal";
 import { clearCheckoutDraft } from "@/features/checkout/draft";
 import { createClient } from "@/lib/supabase/client";
 import { cn } from "@/lib/utils";
@@ -22,7 +23,7 @@ export function AccountNav({ profile = true, notifications = false, points = tru
     ] satisfies NavLink[]
   ).filter((l: NavLink) => l.show !== false);
   return (
-    <nav aria-label="Миний булан" className="flex shrink-0 gap-1 overflow-x-auto md:w-52 md:flex-col">
+    <nav aria-label="Миний булан" className="-m-1 flex shrink-0 gap-1 overflow-x-auto p-1 md:w-54 md:flex-col">
       {LINKS.map((l) => {
         const active = l.href === "/account" ? pathname === l.href : pathname.startsWith(l.href);
         return (
@@ -30,8 +31,9 @@ export function AccountNav({ profile = true, notifications = false, points = tru
             key={l.href}
             href={l.href}
             aria-current={active ? "page" : undefined}
-            className={cn("flex min-h-11 items-center whitespace-nowrap rounded px-3 text-[15px] font-medium", active ? "bg-foreground text-background" : "hover:bg-muted")}
+            className={cn("relative isolate flex min-h-11 items-center whitespace-nowrap rounded px-3 text-[15px] font-medium", active ? "btn-silver" : "hover:bg-muted")}
           >
+            {active ? <LiquidMetal /> : null}
             {l.label}
           </Link>
         );

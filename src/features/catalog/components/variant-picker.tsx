@@ -1,5 +1,6 @@
 "use client";
 
+import { LiquidMetal } from "@/components/liquid-metal/liquid-metal";
 import { variantSale } from "@/features/sale-events/types";
 import { cn } from "@/lib/utils";
 import type { Product } from "@/types/domain";
@@ -85,13 +86,14 @@ export function VariantPicker({
                     aria-pressed={on}
                     aria-label={onSale ? `${v.value} (хямдралтай)` : undefined}
                     className={cn(
-                      "relative min-h-11 min-w-14 rounded border px-4 text-[15px] font-medium transition-colors",
+                      "relative isolate min-h-11 min-w-14 rounded border px-4 text-[15px] font-medium transition-colors",
                       on
-                        ? "border-foreground bg-foreground text-background"
+                        ? "border-transparent btn-silver"
                         : "border-border-strong hover:border-foreground",
                       !available && !on && "text-muted-foreground line-through decoration-1",
                     )}
                   >
+                    {on ? <LiquidMetal /> : null}
                     {v.value}
                     {onSale ? (
                       <span className="absolute -right-1.5 -top-1.5 rounded-full bg-danger px-1 text-[10px] font-bold leading-4 text-white" aria-hidden>

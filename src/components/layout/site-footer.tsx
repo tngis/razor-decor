@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Container } from "@/components/ui/misc";
+import { Wordmark } from "./logo";
 import { isBlogEnabled } from "@/features/blog/queries";
 import { categoryHref } from "@/features/catalog/filter";
 import type { StoreInfo } from "@/lib/settings";
@@ -11,7 +12,7 @@ export async function SiteFooter({ categories, store }: { categories: Category[]
     <footer className="mt-auto bg-muted">
       <Container className="grid gap-8 py-14 sm:grid-cols-2 lg:grid-cols-4">
         <div className="flex flex-col gap-3">
-          <span className="font-display text-[21px] font-bold tracking-[0.06em]">RAZOR DECOR</span>
+          <Wordmark className="self-start font-display text-[21px] font-bold tracking-[0.06em]" />
           <span className="text-sm leading-relaxed text-muted-foreground">Өөрсдийн үйлдвэрт хийсэн төмөр бүтээгдэхүүн</span>
         </div>
         <nav aria-label="Дэлгүүр" className="flex flex-col gap-2.5 text-sm">

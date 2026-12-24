@@ -3,6 +3,7 @@
 import { ArrowRight } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { LiquidMetal } from "@/components/liquid-metal/liquid-metal";
 import { cn } from "@/lib/utils";
 
 export type HeroSlideView = {
@@ -126,7 +127,8 @@ export function HeroCard({ slide, preview, heading }: { slide: HeroSlideView; pr
           <p className="line-clamp-3 hidden whitespace-pre-line text-pretty text-[clamp(13px,2.4cqw,18px)] leading-normal text-subtle-foreground @sm:block">{slide.subtitle}</p>
         ) : null}
         {slide.ctaLabel && slide.ctaHref ? (
-          <span className="mt-[1cqw] inline-flex h-[clamp(36px,7cqw,48px)] w-fit items-center gap-1.5 whitespace-nowrap rounded btn-silver px-[clamp(10px,3cqw,24px)] text-[clamp(12px,2.2cqw,15px)] @sm:gap-2 font-semibold transition-[background-position] duration-700">
+          <span className="relative isolate mt-[1cqw] inline-flex h-[clamp(36px,7cqw,48px)] w-fit items-center gap-1.5 whitespace-nowrap rounded btn-silver px-[clamp(10px,3cqw,24px)] text-[clamp(12px,2.2cqw,15px)] @sm:gap-2 font-semibold transition-[background-position] duration-700">
+            <LiquidMetal />
             {slide.ctaLabel} <ArrowRight className="size-4 shrink-0" aria-hidden />
           </span>
         ) : null}
