@@ -106,7 +106,7 @@ export function mapProduct(r: ProductRow): Product {
 const CATEGORY_IMAGES: Record<string, string> = { car: "/categories/car.webp", home: "/categories/home.webp", outdoor: "/categories/outdoor.webp" };
 
 export const getCategories = cache(async (): Promise<Category[]> => {
-  if (!isSupabaseConfigured) return demoCategories;
+  if (!isSupabaseConfigured) return demoCategories.map((c) => ({ ...c, imageUrl: CATEGORY_IMAGES[c.slug] ?? null }));
   const { data, error } = await createPublicClient()
     .from("categories")
     .select("id, slug, name, description, image_url")

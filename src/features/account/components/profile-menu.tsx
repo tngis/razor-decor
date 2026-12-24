@@ -36,7 +36,7 @@ import { cn } from "@/lib/utils";
 
 /** Header user menu (adapted from vonscent's ProfileMenu). */
 export function ProfileMenu() {
-  const { profile, loading, configured } = useProfileSummary();
+  const { profile, loading } = useProfileSummary();
   const [confirmSignOut, setConfirmSignOut] = useState(false);
 
   return (
@@ -61,7 +61,7 @@ export function ProfileMenu() {
         </DropdownMenuTrigger>
 
         <DropdownMenuContent align="end">
-          {configured && !loading && !profile ? (
+          {!loading && !profile ? (
             <>
               <DropdownMenuItem asChild>
                 <Link href="/login" className="font-semibold">
