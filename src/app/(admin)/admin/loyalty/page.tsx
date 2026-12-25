@@ -1,9 +1,14 @@
 import Link from "next/link";
 import { REASON_LABEL, formatDelta, formatPoints, type PointsReason } from "@/features/admin/customers/labels";
+import { LedgerTable } from "@/features/admin/customers/ledger-table";
 import { LoyaltySettingsForm } from "@/features/admin/customers/loyalty-settings-form";
-import { getLoyaltyOverview } from "@/features/admin/customers/queries";
+import { getLoyaltyOverview, profileName } from "@/features/admin/customers/queries";
+import { Card } from "@/features/admin/ui/card";
+import { PageHeader } from "@/features/admin/ui/page-header";
+import { Stat } from "@/features/admin/ui/stat";
+import { Table, TableBody, TableCell, TableHead, TableHeader } from "@/features/admin/ui/table";
 import { requireRole } from "@/lib/auth";
-import { formatDateTime, formatMNT } from "@/lib/format";
+import { formatMNT } from "@/lib/format";
 
 export const metadata = { title: "Урамшууллын оноо" };
 
@@ -12,152 +17,141 @@ const REASONS = Object.keys(REASON_LABEL) as PointsReason[];
 export default async function AdminLoyaltyPage() {
   const me = await requireRole(["operator", "super_admin"]);
   const { settings, settingsUpdatedAt, stats, statsError, recent, recentError, names, top } = await getLoyaltyOverview();
-  const earnPercent = Math.round(settings.earn_rate * 10_000) / 100;
-
-  const cards = stats
-    ? [
-        { label: "Олгосон оноо", value: formatPoints(stats.issued), sub: `Сүүлийн 30 хоногт +${formatPoints(stats.issued_recent)}` },
-        { label: "Ашигласан оноо", value: formatPoints(stats.redeemed), sub: `Сүүлийн 30 хоногт −${formatPoints(stats.redeemed_recent)}` },
-        { label: "Үлдэгдэл (нийт)", value: formatPoints(stats.outstanding), sub: `≈ ${formatMNT(stats.outstanding * settings.point_value)} өр төлбөр` },
-        { label: "Оноотой харилцагч", value: formatPoints(stats.holders), sub: "Үлдэгдэл > 0" },
-      ]
-    : [];
   const byReason = new Map((stats?.by_reason ?? []).map((r) => [r.reason, r]));
 
   return (
-    <div className="flex flex-col gap-8">
-      <h1 className="text-3xl font-bold">Урамшууллын оноо</h1>
+    <div className="space-y-6">
+      <PageHeader title="Урамшууллын оноо" description={me.role === "super_admin" ? undefined : "Тохиргоог зөвхөн супер админ өөрчилнө."} />
 
-      {statsError ? <p role="alert" className="rounded bg-danger/10 p-4 text-sm text-danger">Статистик ачаалж чадсангүй: {statsError}</p> : null}
-      {cards.length ? (
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          {cards.map((c) => (
-            <div key={c.label} className="flex flex-col gap-1 rounded border p-5">
-              <span className="text-sm text-muted-foreground">{c.label}</span>
-              <span className="font-display text-3xl font-bold">{c.value}</span>
-              <span className="text-xs text-muted-foreground">{c.sub}</span>
-            </div>
-          ))}
+      {stats ? (
+        <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+          <Stat value={formatPoints(stats.issued)} label="Олгосон оноо" hint={`Сүүлийн 30 хоногт +${formatPoints(stats.issued_recent)}`} />
+          <Stat value={formatPoints(stats.redeemed)} label="Ашигласан оноо" hint={`Сүүлийн 30 хоногт −${formatPoints(stats.redeemed_recent)}`} />
+          <Stat value={formatPoints(stats.outstanding)} label="Үлдэгдэл оноо" hint={`≈ ${formatMNT(stats.outstanding * settings.point_value)} өр төлбөр`} />
+          <Stat value={formatPoints(stats.holders)} label="Оноотой харилцагч" />
         </div>
-      ) : null}
+      ) : (
+        <Failed detail={statsError}>Статистик ачаалж чадсангүй.</Failed>
+      )}
 
-      <div className="grid gap-8 xl:grid-cols-2">
-        <section className="flex flex-col gap-3 rounded border p-5">
-          <h2 className="text-xl font-semibold">Тохиргоо</h2>
-          {me.role === "super_admin" ? (
-            <LoyaltySettingsForm earnRate={settings.earn_rate} pointValue={settings.point_value} />
-          ) : (
-            <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-[15px]">
-              <dt className="text-muted-foreground">Цуглуулах хувь</dt><dd>{earnPercent}%</dd>
-              <dt className="text-muted-foreground">1 онооны үнэ</dt><dd>{formatMNT(settings.point_value)}</dd>
-            </dl>
-          )}
-          <p className="text-xs text-muted-foreground">
-            Жишээ: {formatMNT(100_000)} бараа → {formatPoints(Math.floor(100_000 * settings.earn_rate))} оноо.
-            {settingsUpdatedAt ? ` Шинэчилсэн: ${formatDateTime(settingsUpdatedAt)}.` : ""}
-            {me.role !== "super_admin" ? " Зөвхөн super admin өөрчилнө." : ""}
+      {me.role === "super_admin" ? (
+        <LoyaltySettingsForm earnRate={settings.earn_rate} pointValue={settings.point_value} savedAt={settingsUpdatedAt} />
+      ) : (
+        <Card className="flex flex-wrap gap-x-10 gap-y-3 p-5 text-sm sm:p-6">
+          <p>
+            <span className="block text-xs text-muted-foreground">Оноо цуглуулах хувь</span>
+            {Math.round(settings.earn_rate * 10_000) / 100}%
           </p>
-        </section>
+          <p>
+            <span className="block text-xs text-muted-foreground">1 онооны үнэ</span>
+            {formatMNT(settings.point_value)}
+          </p>
+        </Card>
+      )}
 
-        <section className="flex flex-col gap-3">
-          <h2 className="text-xl font-semibold">Шалтгаанаар</h2>
-          <div className="overflow-x-auto rounded border">
-            <table className="w-full text-sm">
-              <thead className="bg-muted text-left">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+        <section className="space-y-3">
+          <h2 className="font-medium">Шалтгаанаар</h2>
+          <Card className="overflow-hidden">
+            <Table>
+              <TableHeader>
                 <tr>
-                  <th className="px-4 py-3 font-semibold">Шалтгаан</th>
-                  <th className="px-4 py-3 text-right font-semibold">Нийт</th>
-                  <th className="px-4 py-3 text-right font-semibold">30 хоног</th>
+                  <TableHead>Шалтгаан</TableHead>
+                  <TableHead className="text-right">Нийт</TableHead>
+                  <TableHead className="text-right">30 хоног</TableHead>
                 </tr>
-              </thead>
-              <tbody className="divide-y">
+              </TableHeader>
+              <TableBody>
                 {REASONS.map((reason) => {
                   const r = byReason.get(reason);
                   return (
                     <tr key={reason}>
-                      <td className="px-4 py-3">{REASON_LABEL[reason]}</td>
-                      <td className="whitespace-nowrap px-4 py-3 text-right">
-                        {r?.total ? formatDelta(r.total) : "0"} <span className="text-muted-foreground">({r?.count ?? 0})</span>
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-3 text-right">
-                        {r?.total_recent ? formatDelta(r.total_recent) : "0"} <span className="text-muted-foreground">({r?.count_recent ?? 0})</span>
-                      </td>
+                      <TableCell>{REASON_LABEL[reason]}</TableCell>
+                      <Sum total={r?.total} count={r?.count} />
+                      <Sum total={r?.total_recent} count={r?.count_recent} />
                     </tr>
                   );
                 })}
-              </tbody>
-            </table>
+              </TableBody>
+            </Table>
+          </Card>
+        </section>
+
+        <section className="space-y-3">
+          <div className="flex items-baseline justify-between gap-3">
+            <h2 className="font-medium">Их оноотой харилцагч</h2>
+            {top.length ? (
+              <Link href="/admin/customers?sort=points" className="text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">
+                Бүгдийг харах
+              </Link>
+            ) : null}
           </div>
+          <Card className="p-5">
+            {top.length ? (
+              <ol className="space-y-2 text-sm">
+                {top.map((t, i) => (
+                  <li key={t.id} className="flex items-baseline justify-between gap-3">
+                    <span className="flex min-w-0 items-baseline gap-2">
+                      <span className="w-5 shrink-0 tabular-nums text-muted-foreground">{i + 1}.</span>
+                      <Link href={`/admin/customers/${t.id}`} className="truncate underline-offset-4 hover:underline">
+                        {profileName(t) ?? "Нэргүй"}
+                      </Link>
+                    </span>
+                    <span className="font-medium tabular-nums">{formatPoints(t.pointsBalance)}</span>
+                  </li>
+                ))}
+              </ol>
+            ) : (
+              <p className="text-sm text-muted-foreground">Оноотой харилцагч алга.</p>
+            )}
+          </Card>
         </section>
       </div>
 
-      <div className="grid gap-8 xl:grid-cols-[1fr_360px]">
-        <section className="flex min-w-0 flex-col gap-3">
-          <h2 className="text-xl font-semibold">Сүүлийн гүйлгээ</h2>
-          {recentError ? <p role="alert" className="text-sm text-danger">Ачаалж чадсангүй: {recentError}</p> : null}
-          {recent.length ? (
-            <div className="overflow-x-auto rounded border">
-              <table className="w-full text-sm">
-                <thead className="bg-muted text-left">
-                  <tr>
-                    <th className="px-4 py-3 font-semibold">Огноо</th>
-                    <th className="px-4 py-3 font-semibold">Харилцагч</th>
-                    <th className="px-4 py-3 font-semibold">Шалтгаан</th>
-                    <th className="px-4 py-3 text-right font-semibold">Оноо</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y">
-                  {recent.map((l) => {
-                    const c = names.get(l.userId);
-                    const by = l.createdBy ? names.get(l.createdBy) : undefined;
-                    return (
-                      <tr key={l.id} className="hover:bg-muted/50">
-                        <td className="whitespace-nowrap px-4 py-3">{formatDateTime(l.createdAt)}</td>
-                        <td className="whitespace-nowrap px-4 py-3">
-                          <Link href={`/admin/customers/${l.userId}`} className="font-semibold underline-offset-4 hover:underline">
-                            {c?.fullName || c?.phone || "Харилцагч"}
-                          </Link>
-                          {c?.fullName && c.phone ? <span className="text-muted-foreground"> · {c.phone}</span> : null}
-                        </td>
-                        <td className="px-4 py-3">
-                          {REASON_LABEL[l.reason] ?? l.reason}
-                          {l.orderId ? (
-                            <> · <Link href={`/admin/orders/${l.orderId}`} className="underline underline-offset-4">{l.note ?? "захиалга"}</Link></>
-                          ) : l.note ? <span className="text-muted-foreground"> · {l.note}</span> : null}
-                          {l.createdBy ? <span className="text-muted-foreground"> · {by?.fullName || by?.phone || "ажилтан"}</span> : null}
-                        </td>
-                        <td className={`whitespace-nowrap px-4 py-3 text-right font-semibold ${l.delta > 0 ? "text-success" : ""}`}>{formatDelta(l.delta)}</td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          ) : !recentError ? (
-            <p className="rounded bg-muted p-4 text-sm text-muted-foreground">Гүйлгээ алга</p>
-          ) : null}
-        </section>
-
-        <section className="flex flex-col gap-3">
-          <h2 className="text-xl font-semibold">Их оноотой харилцагч</h2>
-          {top.length ? (
-            <ol className="divide-y rounded border">
-              {top.map((t, i) => (
-                <li key={t.id} className="flex items-center justify-between gap-3 p-4 text-sm">
-                  <span className="min-w-0 truncate">
-                    <span className="mr-2 text-muted-foreground">{i + 1}.</span>
-                    <Link href={`/admin/customers/${t.id}`} className="font-semibold underline-offset-4 hover:underline">{t.fullName || t.phone || "Нэргүй"}</Link>
-                  </span>
-                  <span className="font-semibold">{formatPoints(t.pointsBalance)}</span>
-                </li>
-              ))}
-            </ol>
-          ) : (
-            <p className="rounded bg-muted p-4 text-sm text-muted-foreground">Оноотой харилцагч алга</p>
-          )}
-          <Link href="/admin/customers?sort=points" className="text-sm underline underline-offset-4">Бүгдийг харах →</Link>
-        </section>
-      </div>
+      <section className="space-y-3">
+        <h2 className="font-medium">Сүүлийн гүйлгээ</h2>
+        {recentError ? (
+          <Failed detail={recentError}>Гүйлгээг ачаалж чадсангүй.</Failed>
+        ) : recent.length ? (
+          <LedgerTable
+            rows={recent.map((l) => {
+              const customer = names.get(l.userId);
+              return {
+                id: String(l.id),
+                userId: l.userId,
+                customer: profileName(customer) ?? "Харилцагч",
+                phone: customer?.fullName ? customer.phone : null,
+                reason: REASON_LABEL[l.reason] ?? l.reason,
+                orderId: l.orderId,
+                note: l.note,
+                by: l.createdBy ? (profileName(names.get(l.createdBy)) ?? "ажилтан") : null,
+                delta: l.delta,
+                createdAt: l.createdAt,
+              };
+            })}
+          />
+        ) : (
+          <Card className="p-5 text-sm text-muted-foreground">Гүйлгээ алга.</Card>
+        )}
+      </section>
     </div>
+  );
+}
+
+function Sum({ total, count }: { total?: number; count?: number }) {
+  return (
+    <TableCell className="whitespace-nowrap text-right tabular-nums">
+      {/* The table has to fit a phone: there the count goes under the sum. */}
+      {total ? formatDelta(total) : "0"} <span className="block text-muted-foreground sm:inline">({count ?? 0})</span>
+    </TableCell>
+  );
+}
+
+function Failed({ detail, children }: { detail?: string | null; children: string }) {
+  if (detail) console.error("AdminLoyaltyPage", detail);
+  return (
+    <Card role="alert" className="p-5 text-sm text-danger">
+      {children} Хуудсаа шинэчилнэ үү.
+    </Card>
   );
 }

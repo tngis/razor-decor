@@ -5,13 +5,7 @@ export const ROLES: Role[] = ["customer", "operator", "super_admin"];
 export const ROLE_LABEL: Record<Role, string> = {
   customer: "Харилцагч",
   operator: "Оператор",
-  super_admin: "Super admin",
-};
-
-export const ROLE_TONE: Record<Role, "neutral" | "solid" | "warning"> = {
-  customer: "neutral",
-  operator: "solid",
-  super_admin: "warning",
+  super_admin: "Супер админ",
 };
 
 export type PointsReason = "order_earned" | "order_redeemed" | "order_refund" | "review_bonus" | "adjustment";
@@ -24,6 +18,18 @@ export const REASON_LABEL: Record<PointsReason, string> = {
   review_bonus: "Үнэлгээний урамшуулал",
   adjustment: "Залруулга",
 };
+
+export const LEDGER_KINDS = [
+  { key: "all", label: "Бүгд" },
+  { key: "order", label: "Захиалга" },
+  { key: "review", label: "Үнэлгээ" },
+  { key: "admin", label: "Залруулга" },
+] as const;
+export type LedgerKind = (typeof LEDGER_KINDS)[number]["key"];
+
+export function ledgerKindOf(reason: PointsReason): Exclude<LedgerKind, "all"> {
+  return reason === "review_bonus" ? "review" : reason === "adjustment" ? "admin" : "order";
+}
 
 export const CUSTOMER_SORTS = {
   recent: "Шинээр бүртгүүлсэн",

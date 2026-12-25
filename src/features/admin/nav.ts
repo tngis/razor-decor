@@ -96,11 +96,11 @@ export const ADMIN_NAV: AdminNavGroup[] = [
     title: "Маркетинг",
     icon: Megaphone,
     links: [
-      { href: "/admin/promotions", label: "Хямдрал / Арга хэмжээ", icon: CalendarHeart },
+      { href: "/admin/promotions", label: "Арга хэмжээ", icon: CalendarHeart },
       { href: "/admin/loyalty", label: "Урамшууллын оноо", icon: Award },
       { href: "/admin/reviews", label: "Сэтгэгдэл", icon: MessageSquareText },
       { href: "/admin/feedback", label: "Санал хүсэлт", icon: MessageSquarePlus },
-      { href: "/admin/broadcasts", label: "SMS broadcast", icon: BellRing },
+      { href: "/admin/broadcasts", label: "SMS мэдэгдэл", icon: BellRing },
       { href: "/admin/notifications", label: "Сайтын мэдэгдэл", icon: Bell },
     ],
   },
@@ -130,7 +130,7 @@ export const ADMIN_NAV: AdminNavGroup[] = [
 export const ADMIN_QUICK: AdminNavLink[] = [
   { href: "/admin/orders", label: "Захиалга", icon: ShoppingCart, badge: "newOrders" },
   { href: "/admin/products", label: "Бараа", icon: Boxes, badge: "outOfStock" },
-  { href: "/admin/products?stock=low", label: "Үлдэгдэл бага", icon: Warehouse },
+  { href: "/admin/products?stock=scarce&sort=stock", label: "Үлдэгдэл бага", icon: Warehouse },
 ];
 
 /** Идэвхтэй хуудас ямар ч бүлэгт хамаарахгүй үед (самбар) нээгдэх бүлэг. */

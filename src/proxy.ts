@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { SIGNED_OUT } from "@/lib/signed-out";
 import { updateSession } from "@/lib/supabase/proxy";
 
 export async function proxy(request: NextRequest) {
@@ -9,6 +10,8 @@ export async function proxy(request: NextRequest) {
   const guestCncLink = pathname.startsWith("/account/cnc/") && request.nextUrl.searchParams.has("t");
   const needsLogin = (pathname.startsWith("/account") && !guestCncLink) || pathname.startsWith("/admin");
   if (needsLogin && supabase && !user) {
+    // A form of the admin left open since: the sign-in page is no answer to its action, and would cost it what is typed.
+    if (pathname.startsWith("/admin") && request.headers.has("next-action")) return new NextResponse(SIGNED_OUT, { status: 401, headers: { "content-type": "text/plain" } });
     const url = request.nextUrl.clone();
     url.pathname = "/login";
     url.search = `?next=${encodeURIComponent(pathname + search)}`;

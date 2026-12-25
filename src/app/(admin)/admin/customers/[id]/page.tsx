@@ -1,221 +1,236 @@
+import { CircleAlert, Phone } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { z } from "zod";
-import { Badge, Stars } from "@/components/ui/misc";
-import { REASON_LABEL, ROLE_LABEL, ROLE_TONE, formatDelta, formatPoints } from "@/features/admin/customers/labels";
-import { PointsAdjustForm } from "@/features/admin/customers/points-adjust-form";
+import { CustomerControl } from "@/features/admin/customers/customer-control";
+import { Figure, OrdersFigure, SpendRhythm } from "@/features/admin/customers/customer-hero";
+import { CncPanel, OrdersPanel, PointsPanel, ReviewsPanel } from "@/features/admin/customers/customer-panels";
+import { LEDGER_KINDS, ROLE_LABEL, formatPoints, type LedgerKind } from "@/features/admin/customers/labels";
 import { getCustomerDetail } from "@/features/admin/customers/queries";
-import { RoleForm } from "@/features/admin/customers/role-form";
-import { CNC_STATUS_LABEL, ORDER_STATUS_LABEL, ORDER_STATUS_TONE } from "@/features/orders/status";
+import { SEGMENT_LABEL, isRefundDue, monthlySpend, summarizeCustomer } from "@/features/admin/customers/summary";
+import { BackLink } from "@/features/admin/ui/back-link";
+import { Badge } from "@/features/admin/ui/badge";
+import { Card } from "@/features/admin/ui/card";
+import { CopyValue } from "@/features/admin/ui/copy-value";
+import { ScrollRow } from "@/features/admin/ui/filter-segment";
+import { RelativeTime } from "@/features/admin/ui/relative-time";
 import { requireRole } from "@/lib/auth";
 import { formatDate, formatDateTime, formatMNT } from "@/lib/format";
+import { cn } from "@/lib/utils";
 
 export const metadata = { title: "Харилцагч" };
 
-const PAID_STATUSES = new Set(["paid", "processing", "shipped", "delivered"]);
+const TABS = ["orders", "cnc", "points", "reviews"] as const;
+type Tab = (typeof TABS)[number];
+const TAB_LABEL: Record<Tab, string> = { orders: "Захиалга", cnc: "CNC хүсэлт", points: "Оноо", reviews: "Сэтгэгдэл" };
 
-function Section({ title, count, children }: { title: string; count?: number; children: React.ReactNode }) {
-  return (
-    <section className="flex flex-col gap-3">
-      <h2 className="text-xl font-semibold">
-        {title}
-        {count !== undefined ? <span className="ml-2 text-base font-normal text-muted-foreground">{count}</span> : null}
-      </h2>
-      {children}
-    </section>
-  );
-}
+const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
 
-function Empty({ children }: { children: React.ReactNode }) {
-  return <p className="rounded bg-muted p-4 text-sm text-muted-foreground">{children}</p>;
-}
-
-export default async function AdminCustomerPage({ params }: PageProps<"/admin/customers/[id]">) {
+export default async function AdminCustomerPage({ params, searchParams }: PageProps<"/admin/customers/[id]">) {
   const me = await requireRole(["operator", "super_admin"]);
-  const { id } = await params;
+  const [{ id }, sp] = await Promise.all([params, searchParams]);
   if (!z.guid().safeParse(id).success) notFound();
   const data = await getCustomerDetail(id);
   if (!data) notFound();
   const { profile: p, addresses, orders, cnc, ledger, ledgerError, staffNames, reviews } = data;
 
-  const paid = orders.filter((o) => PAID_STATUSES.has(o.status));
-  const paidTotal = paid.reduce((s, o) => s + o.total, 0);
+  const tab = TABS.find((t) => t === one(sp.tab)) ?? "orders";
+  const kind: LedgerKind = LEDGER_KINDS.find((k) => k.key === one(sp.kind))?.key ?? "all";
+  const now = new Date();
+  const summary = summarizeCustomer(orders, now);
+  const refund = orders.find(isRefundDue);
+  const name = p.fullName || "Нэргүй";
+
+  const base = `/admin/customers/${id}`;
+  // Each list stops at its newest rows (queries.ts); «200+» says there are more.
+  const count = (rows: number, cap: number) => (rows ? `${rows}${rows >= cap ? "+" : ""}` : "");
+  const counts: Record<Tab, string> = { orders: count(orders.length, 200), cnc: count(cnc.length, 100), points: "", reviews: count(reviews.length, 100) };
 
   return (
-    <div className="grid gap-8 xl:grid-cols-[1fr_360px]">
-      <div className="flex min-w-0 flex-col gap-8">
-        <div className="flex flex-col gap-2">
-          <Link href="/admin/customers" className="text-sm text-muted-foreground underline-offset-4 hover:underline">← Харилцагчид</Link>
-          <div className="flex flex-wrap items-center gap-3">
-            <h1 className="text-3xl font-bold">{p.fullName || "Нэргүй"}</h1>
-            <Badge tone={ROLE_TONE[p.role]}>{ROLE_LABEL[p.role]}</Badge>
-            {p.marketingOptOut ? <Badge tone="neutral">Маркетинг SMS-ээс татгалзсан</Badge> : null}
-          </div>
-          {p.deletionRequestedAt ? (
-            <p role="alert" className="rounded border border-danger/40 bg-danger/5 px-4 py-3 text-sm">
-              Харилцагч {formatDateTime(p.deletionRequestedAt)}-нд бүртгэлээ устгах хүсэлт илгээсэн. Утсаар холбогдож баталгаажуулна уу.
-            </p>
-          ) : null}
-          <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-[15px]">
-            <dt className="text-muted-foreground">Утас</dt><dd>{p.phone ?? "—"}</dd>
-            <dt className="text-muted-foreground">Имэйл</dt><dd>{p.email ?? "—"}</dd>
-            <dt className="text-muted-foreground">Бүртгүүлсэн</dt><dd>{formatDateTime(p.createdAt)}</dd>
-            {p.birthday ? <><dt className="text-muted-foreground">Төрсөн өдөр</dt><dd>{formatDate(p.birthday)}</dd></> : null}
-            {p.car ? <><dt className="text-muted-foreground">Машин</dt><dd>{p.car}</dd></> : null}
-          </dl>
-        </div>
+    <div className="space-y-6">
+      <BackLink href="/admin/customers">Харилцагчид</BackLink>
 
-        <div className="grid gap-4 sm:grid-cols-3">
-          <div className="flex flex-col gap-1 rounded border p-5">
-            <span className="text-sm text-muted-foreground">Нийт худалдан авалт</span>
-            <span className="font-display text-2xl font-bold">{formatMNT(paidTotal)}</span>
-            <span className="text-xs text-muted-foreground">{paid.length} төлөгдсөн захиалга</span>
-          </div>
-          <div className="flex flex-col gap-1 rounded border p-5">
-            <span className="text-sm text-muted-foreground">Захиалга</span>
-            <span className="font-display text-2xl font-bold">{orders.length}</span>
-            <span className="text-xs text-muted-foreground">{orders[0] ? `Сүүлд: ${formatDate(orders[0].created_at)}` : "Захиалаагүй"}</span>
-          </div>
-          <div className="flex flex-col gap-1 rounded border p-5">
-            <span className="text-sm text-muted-foreground">Онооны үлдэгдэл</span>
-            <span className="font-display text-2xl font-bold">{formatPoints(p.pointsBalance)}</span>
-            <span className="text-xs text-muted-foreground">CNC хүсэлт: {cnc.length}</span>
-          </div>
-        </div>
-
-        <Section title="Захиалга" count={orders.length}>
-          {orders.length ? (
-            <div className="overflow-x-auto rounded border">
-              <table className="w-full text-sm">
-                <thead className="bg-muted text-left">
-                  <tr>
-                    <th className="px-4 py-3 font-semibold">Дугаар</th>
-                    <th className="px-4 py-3 font-semibold">Огноо</th>
-                    <th className="px-4 py-3 text-right font-semibold">Дүн</th>
-                    <th className="px-4 py-3 text-right font-semibold">Оноо</th>
-                    <th className="px-4 py-3 font-semibold">Төлөв</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y">
-                  {orders.map((o) => (
-                    <tr key={o.id} className="hover:bg-muted/50">
-                      <td className="whitespace-nowrap px-4 py-3">
-                        <Link href={`/admin/orders/${o.id}`} className="font-semibold underline-offset-4 hover:underline">{o.number}</Link>
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-3">{formatDateTime(o.created_at)}</td>
-                      <td className="whitespace-nowrap px-4 py-3 text-right">{formatMNT(o.total)}</td>
-                      <td className="whitespace-nowrap px-4 py-3 text-right text-muted-foreground">
-                        {o.points_earned ? `+${formatPoints(o.points_earned)}` : ""}
-                        {o.points_earned && o.points_used ? " / " : ""}
-                        {o.points_used ? `−${formatPoints(o.points_used)}` : ""}
-                        {!o.points_earned && !o.points_used ? "—" : ""}
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-3"><Badge tone={ORDER_STATUS_TONE[o.status]}>{ORDER_STATUS_LABEL[o.status]}</Badge></td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+      {/* Who this is, what they are worth, how regular they are: all in view while on the phone with them. */}
+      <section aria-labelledby="customer-name" className="overflow-hidden rounded-2xl bg-card">
+        <div className="flex min-w-0 items-center gap-5 p-5 sm:p-7">
+          <span aria-hidden className="grid size-16 shrink-0 place-items-center rounded-full bg-secondary text-2xl font-semibold uppercase sm:size-22 sm:text-4xl">
+            {[...name][0]}
+          </span>
+          <div className="min-w-0 space-y-2.5">
+            <h1 id="customer-name" title={name} className="truncate text-3xl font-semibold tracking-tight sm:text-4xl">
+              {name}
+            </h1>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {p.role === "customer" ? null : <Badge tone="solid">{ROLE_LABEL[p.role]}</Badge>}
+              <Badge>{SEGMENT_LABEL[summary.segment]}</Badge>
             </div>
-          ) : (
-            <Empty>Захиалга алга</Empty>
-          )}
-        </Section>
+          </div>
+        </div>
 
-        <Section title="CNC хүсэлт" count={cnc.length}>
-          {cnc.length ? (
-            <ul className="divide-y rounded border">
-              {cnc.map((c) => (
-                <li key={c.id} className="flex flex-wrap items-center justify-between gap-3 p-4 text-sm">
-                  <div className="flex flex-col">
-                    <Link href={`/admin/cnc/${c.id}`} className="font-semibold underline-offset-4 hover:underline">{c.number}</Link>
-                    <span className="text-muted-foreground">{c.material} · {c.quantity} ш · {formatDate(c.created_at)}</span>
-                  </div>
-                  <div className="flex items-center gap-3">
-                    {c.quote_amount ? <span>{formatMNT(c.quote_amount)}</span> : null}
-                    <Badge>{CNC_STATUS_LABEL[c.status]}</Badge>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <Empty>CNC хүсэлт алга</Empty>
-          )}
-        </Section>
+        {summary.unpaid > 0 ? (
+          <ul aria-label="Анхаарах зүйл" className="flex flex-wrap gap-2 px-5 pb-5 sm:px-7">
+            <li>
+              <Link
+                href={base}
+                scroll={false}
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-full bg-warning-surface px-3 text-sm font-medium text-warning hover:bg-warning/20"
+              >
+                <CircleAlert className="size-4" aria-hidden />
+                Төлөөгүй захиалга {summary.unpaid}
+              </Link>
+            </li>
+          </ul>
+        ) : null}
 
-        <Section title="Онооны түүх" count={ledger.length}>
-          {ledgerError ? <p role="alert" className="text-sm text-danger">Ачаалж чадсангүй: {ledgerError}</p> : null}
-          {ledger.length ? (
-            <ul className="divide-y rounded border">
-              {ledger.map((l) => {
-                const by = l.createdBy ? staffNames.get(l.createdBy) : undefined;
-                return (
-                  <li key={l.id} className="flex items-center justify-between gap-4 p-4 text-sm">
-                    <div className="flex min-w-0 flex-col">
-                      <span>{REASON_LABEL[l.reason] ?? l.reason}</span>
-                      <span className="text-muted-foreground">
-                        {formatDateTime(l.createdAt)}
-                        {l.orderId ? (
-                          <> · <Link href={`/admin/orders/${l.orderId}`} className="underline underline-offset-4">{l.note ?? "захиалга"}</Link></>
-                        ) : l.note ? ` · ${l.note}` : ""}
-                        {l.createdBy ? ` · ${by?.fullName || by?.phone || "ажилтан"}` : ""}
-                      </span>
-                    </div>
-                    <span className={l.delta > 0 ? "font-semibold text-success" : "font-semibold"}>{formatDelta(l.delta)}</span>
-                  </li>
-                );
-              })}
-            </ul>
-          ) : !ledgerError ? (
-            <Empty>Онооны түүх алга</Empty>
-          ) : null}
-        </Section>
+        {refund ? (
+          <Strip>
+            <p className="font-medium">Мөнгө буцаах шаардлагатай: {summary.refundDue} захиалга</p>
+            <Link href={`/admin/orders/${refund.id}`} className="underline underline-offset-4">
+              {refund.number} руу очих
+            </Link>
+          </Strip>
+        ) : null}
+        {p.deletionRequestedAt ? (
+          <Strip>
+            <p>
+              <span className="font-medium">Бүртгэлээ устгах хүсэлт илгээсэн</span> ({formatDateTime(p.deletionRequestedAt)}). Утсаар холбогдож баталгаажуулна уу.
+            </p>
+          </Strip>
+        ) : null}
 
-        <Section title="Сэтгэгдэл" count={reviews.length}>
-          {reviews.length ? (
-            <ul className="divide-y rounded border">
-              {reviews.map((r) => (
-                <li key={r.id} className="flex flex-col gap-1 p-4 text-sm">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Stars value={r.rating} />
-                    {r.product ? (
-                      <Link href={`/products/${r.product.slug}`} className="font-semibold underline-offset-4 hover:underline">{r.product.name}</Link>
-                    ) : null}
-                    {r.status === "hidden" ? <Badge tone="warning">Нуусан</Badge> : null}
-                    <span className="text-muted-foreground">{formatDate(r.createdAt)}</span>
-                  </div>
-                  {r.body ? <p className="whitespace-pre-line">{r.body}</p> : null}
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <Empty>Сэтгэгдэл алга</Empty>
-          )}
-        </Section>
-      </div>
+        <div className="grid gap-8 border-t border-hairline p-5 sm:p-7 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)] lg:gap-12">
+          <dl className="grid grid-cols-2 content-start gap-6 sm:grid-cols-4">
+            <Figure lead label="Нийт худалдан авалт" value={formatMNT(summary.spend)} />
+            <OrdersFigure summary={summary} />
+            <Figure label="Оноо" value={formatPoints(p.pointsBalance)} />
+          </dl>
+          <SpendRhythm months={monthlySpend(orders, now)} />
+        </div>
+      </section>
 
-      <aside className="flex flex-col gap-6">
-        <PointsAdjustForm userId={p.id} balance={p.pointsBalance} />
-        {me.role === "super_admin" ? <RoleForm userId={p.id} role={p.role} isSelf={me.id === p.id} /> : null}
-        <Section title="Хаяг" count={addresses.length}>
+      {/* On a phone: how to reach them, their history, then what can be changed. */}
+      <div className="flex flex-col gap-6 lg:grid lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start">
+        <section aria-label="Харилцагчийн түүх" className="overflow-hidden rounded-2xl bg-card max-lg:order-2">
+          <ScrollRow label="Харилцагчийн түүхийн хэсэг" className="flex border-b border-hairline px-2 sm:px-4">
+            {TABS.map((t) => (
+              <Link
+                key={t}
+                href={t === "orders" ? base : `${base}?tab=${t}`}
+                scroll={false}
+                aria-current={t === tab ? "page" : undefined}
+                className={cn(
+                  "relative flex shrink-0 items-center gap-1.5 whitespace-nowrap px-3 py-3.5 text-sm focus-visible:-outline-offset-2",
+                  t === tab
+                    ? "font-medium text-foreground after:absolute after:inset-x-3 after:bottom-0 after:h-0.5 after:rounded-full after:bg-foreground"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                {TAB_LABEL[t]}
+                {counts[t] ? <span className="text-xs tabular-nums text-muted-foreground">{counts[t]}</span> : null}
+              </Link>
+            ))}
+          </ScrollRow>
+          <div className="p-5 sm:p-6">
+            <h2 className="sr-only">{TAB_LABEL[tab]}</h2>
+            {tab === "orders" ? (
+              <OrdersPanel orders={orders} page={Number(one(sp.page)) || 1} pageHref={(n) => (n > 1 ? `${base}?page=${n}` : base)} phone={p.phone} />
+            ) : tab === "cnc" ? (
+              <CncPanel requests={cnc} />
+            ) : tab === "points" ? (
+              <PointsPanel
+                ledger={ledger}
+                error={ledgerError}
+                staffNames={staffNames}
+                orderNumbers={new Map(orders.map((o) => [o.id, o.number]))}
+                kind={kind}
+                kindHref={(k) => `${base}?tab=points${k === "all" ? "" : `&kind=${k}`}`}
+              />
+            ) : (
+              <ReviewsPanel reviews={reviews} />
+            )}
+          </div>
+        </section>
+
+        <div className="max-lg:contents lg:space-y-6">
+          <Card className="p-5 text-sm max-lg:order-1">
+            <h2 className="mb-2 font-medium">Холбоо барих</h2>
+            <dl className="divide-y divide-hairline">
+              <InfoRow label="Утас">
+                {p.phone ? (
+                  <span className="flex items-center gap-4">
+                    <a href={`tel:${p.phone}`} className="inline-flex items-center gap-1.5 font-medium tabular-nums underline-offset-4 hover:underline">
+                      <Phone className="size-3.5" aria-hidden />
+                      {p.phone.replace(/^(\d{4})(\d{4})$/, "$1 $2")}
+                    </a>
+                    <CopyValue value={p.phone} label="Утас" />
+                  </span>
+                ) : (
+                  "—"
+                )}
+              </InfoRow>
+              {p.email ? (
+                <InfoRow label="Имэйл">
+                  <span className="flex min-w-0 items-center gap-3">
+                    <span className="truncate" title={p.email}>
+                      {p.email}
+                    </span>
+                    <CopyValue value={p.email} label="Имэйл" />
+                  </span>
+                </InfoRow>
+              ) : null}
+              <InfoRow label="Урамшууллын SMS">{p.marketingOptOut ? <span className="text-muted-foreground">Татгалзсан</span> : "Авна"}</InfoRow>
+              {p.birthday ? <InfoRow label="Төрсөн өдөр">{formatDate(p.birthday)}</InfoRow> : null}
+              {p.car ? <InfoRow label="Машин">{p.car}</InfoRow> : null}
+              <InfoRow label="Бүртгүүлсэн">{formatDate(p.createdAt)}</InfoRow>
+              <InfoRow label="Сүүлд захиалсан">{summary.lastOrderAt ? <RelativeTime value={summary.lastOrderAt} /> : "—"}</InfoRow>
+            </dl>
+          </Card>
+
+          <Card className="space-y-3 p-5 max-lg:order-3">
+            <h2 className="font-medium">Удирдах</h2>
+            <CustomerControl userId={p.id} role={p.role} balance={p.pointsBalance} isSelf={me.id === p.id} superAdmin={me.role === "super_admin"} />
+          </Card>
+
           {addresses.length ? (
-            <ul className="flex flex-col gap-3">
-              {addresses.map((a) => (
-                <li key={a.id} className="flex flex-col gap-0.5 rounded border p-4 text-sm">
-                  <div className="flex items-center gap-2">
-                    <span className="font-semibold">{a.label || a.recipient_name}</span>
-                    {a.is_default ? <Badge tone="solid">Үндсэн</Badge> : null}
-                  </div>
-                  <span>{a.recipient_name} · {a.phone}</span>
-                  <span className="text-muted-foreground">{a.province}, {a.district}, {a.detail}</span>
-                  {a.note ? <span className="text-muted-foreground">{a.note}</span> : null}
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <Empty>Хадгалсан хаяг алга</Empty>
-          )}
-        </Section>
-      </aside>
+            <Card className="p-5 text-sm max-lg:order-4">
+              <h2 className="mb-2 font-medium">Хадгалсан хаяг ({addresses.length})</h2>
+              <ul className="divide-y divide-hairline">
+                {addresses.map((a) => (
+                  <li key={a.id} className="space-y-0.5 py-2">
+                    <p className="flex items-center gap-2">
+                      <span className="font-medium">{a.label || "Хаяг"}</span>
+                      {a.is_default ? <Badge>Үндсэн</Badge> : null}
+                    </p>
+                    <p className="wrap-anywhere">{[a.province, a.district, a.detail].filter(Boolean).join(", ")}</p>
+                    {a.note ? <p className="text-xs text-muted-foreground">{a.note}</p> : null}
+                    <p className="text-xs text-muted-foreground">
+                      {a.recipient_name} · {a.phone}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          ) : null}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Work that is waiting, across the whole width of the card. */
+function Strip({ children }: { children: React.ReactNode }) {
+  return (
+    <div role="status" className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 bg-danger/10 px-5 py-3 text-sm text-danger sm:px-7">
+      {children}
+    </div>
+  );
+}
+
+function InfoRow({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="flex items-center justify-between gap-3 py-2">
+      <dt className="shrink-0 text-muted-foreground">{label}</dt>
+      <dd className="min-w-0 text-right">{children}</dd>
     </div>
   );
 }

@@ -1,44 +1,48 @@
-import Link from "next/link";
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { cache } from "react";
 import { z } from "zod";
-import { Badge } from "@/components/ui/misc";
-import { SaleEventForm } from "@/features/sale-events/admin/event-form";
+import { firstParam } from "@/features/admin/finance/range";
 import { getOtherOpenEvents, getPickerProducts, getSaleEventInput } from "@/features/sale-events/admin/queries";
-import { SALE_STATUS_LABEL, saleStatus } from "@/features/sale-events/admin/schema";
+import { EventStudio } from "@/features/sale-events/admin/studio/event-studio";
+import { isSaleEventsEnabled } from "@/features/sale-events/queries";
 import { requireRole } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 
-export const metadata = { title: "Арга хэмжээ засах · Хямдрал" };
+const loadEvent = cache(async (id: string) => (z.guid().safeParse(id).success ? getSaleEventInput(id) : null));
 
-export default async function EditSaleEventPage({ params }: PageProps<"/admin/promotions/[id]">) {
-  await requireRole(["operator", "super_admin"]);
+export async function generateMetadata({ params }: PageProps<"/admin/promotions/[id]">): Promise<Metadata> {
+  const event = await loadEvent((await params).id);
+  return { title: event ? `${event.row.name} · Арга хэмжээ` : "Арга хэмжээ олдсонгүй" };
+}
+
+export default async function EditSaleEventPage({ params, searchParams }: PageProps<"/admin/promotions/[id]">) {
+  const profile = await requireRole(["operator", "super_admin"]);
   const { id } = await params;
-  if (!z.guid().safeParse(id).success) notFound();
+  const event = await loadEvent(id);
+  if (!event) notFound();
   const supabase = await createClient();
-  const [event, products, others, { count }] = await Promise.all([
-    getSaleEventInput(id),
+  const [products, others, enabled, { count }, query] = await Promise.all([
     getPickerProducts(),
     getOtherOpenEvents(id),
+    isSaleEventsEnabled(),
     supabase.from("order_items").select("id", { count: "exact", head: true }).eq("sale_event_id", id),
+    searchParams,
   ]);
-  if (!event) notFound();
-  // eslint-disable-next-line react-hooks/purity -- request-time status for a dynamic admin page
-  const status = saleStatus(event.row, Date.now());
   return (
-    <div className="flex max-w-6xl flex-col gap-6">
-      <div className="flex flex-wrap items-center gap-3">
-        <h1 className="text-3xl font-bold">{event.row.name}</h1>
-        <Badge tone={status === "live" ? "success" : status === "scheduled" ? "warning" : status === "ended" ? "danger" : "neutral"}>
-          {SALE_STATUS_LABEL[status]}
-        </Badge>
-        {status === "live" ? (
-          <Link href="/sale" className="text-sm underline underline-offset-4" target="_blank">
-            Дэлгүүрт харах
-          </Link>
-        ) : null}
-      </div>
-      {count ? <p className="text-sm text-muted-foreground">Энэ арга хэмжээгээр {count} захиалгын мөр үнэлэгдсэн.</p> : null}
-      <SaleEventForm key={id} initial={event.input} products={products} others={others} orderLines={count ?? 0} />
-    </div>
+    <EventStudio
+      key={id}
+      id={id}
+      initial={event.input}
+      saved={event.row}
+      products={products}
+      others={others}
+      orderLines={count ?? 0}
+      enabled={enabled}
+      canSwitch={profile.role === "super_admin"}
+      initialStep={firstParam(query.step)}
+      // eslint-disable-next-line react-hooks/purity -- request time of a dynamic admin page
+      serverNow={Date.now()}
+    />
   );
 }

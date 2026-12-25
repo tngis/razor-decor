@@ -2,63 +2,83 @@
 
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
-import { Field, Textarea } from "@/components/ui/input";
+import { Button } from "@/features/admin/ui/button";
+import { useConfirm, type ConfirmOptions } from "@/features/admin/ui/confirm";
+import { Field, Textarea } from "@/features/admin/ui/input";
+import { offline } from "@/features/admin/ui/offline";
 import { updateReturnRequest } from "./actions";
 import type { ReturnStatus } from "./labels";
 
+type Action = "approve" | "reject" | "complete";
+
+const ASK: Record<Action, ConfirmOptions & { done: string }> = {
+  approve: { title: "Буцаалтыг зөвшөөрөх үү?", description: "Харилцагчид зөвшөөрсөн тухай SMS очно.", confirmLabel: "Зөвшөөрөх", done: "Буцаалтыг зөвшөөрлөө." },
+  reject: { title: "Буцаалтаас татгалзах уу?", confirmLabel: "Татгалзах", destructive: true, done: "Буцаалтаас татгалзлаа." },
+  complete: { title: "Буцаалтыг дууссан гэж тэмдэглэх үү?", description: "Барааг хүлээж авч, мөнгийг шилжүүлсэн байх ёстой.", confirmLabel: "Дуусгах", done: "Буцаалт дууслаа." },
+};
+
 export function ReturnActions({ id, status }: { id: string; status: ReturnStatus }) {
   const [pending, start] = useTransition();
+  const [active, setActive] = useState<Action>();
   const [note, setNote] = useState("");
+  const [error, setError] = useState("");
+  const [confirm, confirmDialog] = useConfirm();
 
-  function run(action: "approve" | "reject" | "complete", success: string) {
+  async function run(action: Action) {
+    const text = note.trim();
+    if (action === "reject" && text.length < 3) {
+      setError("Татгалзах шалтгаанаа бичнэ үү");
+      document.getElementById("return-note")?.focus();
+      return;
+    }
+    const { done, ...ask } = ASK[action];
+    if (!(await confirm(action === "reject" ? { ...ask, description: `Харилцагчид SMS очно. Шалтгаан: ${text}` } : ask))) return;
+    setActive(action);
     start(async () => {
-      const r = await updateReturnRequest(id, action, note.trim() || undefined);
-      if ("error" in r) toast.error(r.error);
-      else {
-        toast.success(success);
-        setNote("");
-      }
+      const r = await updateReturnRequest(id, action, text || undefined).catch(offline);
+      if ("error" in r) return void toast.error(r.error);
+      toast.success(done);
+      setNote("");
     });
   }
 
-  if (status === "requested") {
-    return (
-      <div className="flex flex-col gap-4">
-        <Field label="Тэмдэглэл / татгалзах шалтгаан" htmlFor="return-note" hint="Татгалзвал шалтгааныг харилцагчид SMS-ээр илгээнэ.">
-          <Textarea id="return-note" value={note} onChange={(e) => setNote(e.target.value)} maxLength={1000} rows={3} />
-        </Field>
-        <div className="flex flex-wrap gap-2">
-          <Button disabled={pending} onClick={() => confirm("Буцаалтыг зөвшөөрч, харилцагчид SMS илгээх үү?") && run("approve", "Зөвшөөрлөө")}>
-            Зөвшөөрөх
-          </Button>
-          <Button
-            variant="outline"
-            disabled={pending}
-            onClick={() => {
-              if (note.trim().length < 3) return toast.error("Татгалзах шалтгаанаа бичнэ үү");
-              if (confirm("Буцаалтаас татгалзаж, харилцагчид SMS илгээх үү?")) run("reject", "Татгалзлаа");
-            }}
-          >
-            Татгалзах
-          </Button>
-        </div>
-      </div>
-    );
-  }
+  const button = (action: Action, label: string, hint: string, variant: "primary" | "danger" = "primary") => (
+    <div className="space-y-1">
+      <Button variant={variant} block className="h-11 md:h-10" loading={pending && active === action} disabled={pending} onClick={() => void run(action)}>
+        {label}
+      </Button>
+      <p className="text-xs text-muted-foreground">{hint}</p>
+    </div>
+  );
 
-  if (status === "approved") {
-    return (
-      <div className="flex flex-col gap-3">
-        <p className="text-sm text-muted-foreground">
-          Бараагаа хүлээн авч, мөнгийг гараар буцаан шилжүүлсний дараа дуусгана уу. Систем мөнгө, үлдэгдэл, оноог автоматаар өөрчлөхгүй.
+  return (
+    <div className="space-y-4">
+      {confirmDialog}
+      {status === "requested" ? (
+        <>
+          <Field label="Тэмдэглэл" htmlFor="return-note" error={error} hint="Татгалзвал шалтгаанаа заавал бичнэ.">
+            <Textarea
+              id="return-note"
+              rows={3}
+              maxLength={1000}
+              value={note}
+              aria-invalid={!!error}
+              onChange={(e) => {
+                setNote(e.target.value);
+                setError("");
+              }}
+            />
+          </Field>
+          {button("approve", "Зөвшөөрөх", "Харилцагчид зөвшөөрсөн тухай SMS очно.")}
+          {button("reject", "Татгалзах", "Шалтгаан нь харилцагчид SMS-ээр очно.", "danger")}
+        </>
+      ) : status === "approved" ? (
+        button("complete", "Дуусгах", "Барааг хүлээн авч, мөнгийг гараар шилжүүлсний дараа дарна.")
+      ) : (
+        <p className="rounded-md bg-secondary px-3 py-2 text-sm text-muted-foreground">
+          {status === "completed" ? "Буцаалт дууссан." : "Буцаалтаас татгалзсан."} Цаашид төлөв өөрчлөгдөхгүй.
         </p>
-        <Button disabled={pending} onClick={() => confirm("Буцаалтыг дууссан гэж тэмдэглэх үү?") && run("complete", "Дууслаа")}>
-          Дуусгах
-        </Button>
-      </div>
-    );
-  }
-
-  return null;
+      )}
+    </div>
+  );
 }

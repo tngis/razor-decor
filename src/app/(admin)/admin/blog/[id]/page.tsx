@@ -1,26 +1,58 @@
+import { ExternalLink } from "lucide-react";
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { cache } from "react";
 import { z } from "zod";
 import { toUbInput } from "@/features/admin/content/schemas";
+import { BackLink } from "@/features/admin/ui/back-link";
+import { Button } from "@/features/admin/ui/button";
+import { PageHeader } from "@/features/admin/ui/page-header";
 import { BlogPostForm } from "@/features/blog/components/post-form";
-import type { BlogPostRow } from "@/features/blog/schema";
+import { PostStatusBadge } from "@/features/blog/components/posts-table";
+import { isBlogEnabled } from "@/features/blog/queries";
+import { blogDisplayStatus, type BlogPostRow } from "@/features/blog/schema";
 import { requireRole } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 
-export const metadata = { title: "Нийтлэл засах · Блог" };
+const getPost = cache(async (id: string) => {
+  await requireRole(["operator", "super_admin"]);
+  if (!z.guid().safeParse(id).success) return null;
+  const db = await createClient();
+  const { data, error } = await db.from("blog_posts").select("*").eq("id", id).maybeSingle();
+  if (error) throw error;
+  return data as BlogPostRow | null;
+});
+
+export async function generateMetadata({ params }: PageProps<"/admin/blog/[id]">): Promise<Metadata> {
+  const p = await getPost((await params).id);
+  return { title: p ? `${p.title} · Блог` : "Нийтлэл олдсонгүй" };
+}
 
 export default async function EditBlogPostPage({ params }: PageProps<"/admin/blog/[id]">) {
-  await requireRole(["operator", "super_admin"]);
-  const { id } = await params;
-  if (!z.guid().safeParse(id).success) notFound();
-  const supabase = await createClient();
-  const { data } = await supabase.from("blog_posts").select("*").eq("id", id).maybeSingle();
-  if (!data) notFound();
-  const p = data as BlogPostRow;
+  const [p, enabled] = await Promise.all([getPost((await params).id), isBlogEnabled()]);
+  if (!p) notFound();
+  // eslint-disable-next-line react-hooks/purity -- the time of this request
+  const now = Date.now();
+  const status = blogDisplayStatus(p, now);
   return (
-    <div className="flex max-w-7xl flex-col gap-6">
-      <h1 className="text-3xl font-bold">Нийтлэл засах</h1>
+    <div className="space-y-6">
+      <BackLink href="/admin/blog">Блог</BackLink>
+      <PageHeader
+        title="Нийтлэл засах"
+        badge={<PostStatusBadge status={status} />}
+        description={p.title}
+        actions={
+          enabled && status === "published" ? (
+            <Button variant="secondary" size="sm" asChild>
+              <a href={`/blog/${p.slug}`} target="_blank" rel="noreferrer">
+                <ExternalLink aria-hidden /> Сайтад харах
+              </a>
+            </Button>
+          ) : null
+        }
+      />
       <BlogPostForm
-        key={p.updated_at}
+        serverNow={now}
         initial={{
           id: p.id,
           title: p.title,

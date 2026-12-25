@@ -1,13 +1,25 @@
 "use client";
 
-import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import { Plus, Trash2 } from "lucide-react";
+import { useState, useTransition, type ReactNode } from "react";
 import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
-import { Field, Input, Select, Textarea } from "@/components/ui/input";
-import { saveProduct } from "./actions";
-import { slugify, type ProductInput } from "./schema";
+import { useLeaveTo } from "@/features/admin/ui/back-link";
+import { Button } from "@/features/admin/ui/button";
+import { FormCard } from "@/features/admin/ui/card";
+import { ChoiceGroup } from "@/features/admin/ui/choice-group";
+import { useConfirm } from "@/features/admin/ui/confirm";
+import { focusInvalid, FormActionBar, useLeaveGuard } from "@/features/admin/ui/form-parts";
+import { Field, Input, Textarea } from "@/features/admin/ui/input";
+import { CheckRow } from "@/features/admin/ui/multi-check";
+import { offline } from "@/features/admin/ui/offline";
+import { RichTextField } from "@/features/admin/ui/rich-text-field";
+import { Select } from "@/features/admin/ui/select";
+import type { AiProductContext } from "./ai/presets";
+import { productSchema, slugify, type ProductInput } from "./schema";
+import type { RowVariant } from "./stock";
+import { TagsPicker, type Tag } from "./tags-picker";
+import { fillSkus, variantProblem, type Catalog } from "./variants";
+import { VariantsEditor } from "./variants-editor";
 
 export type ProductFormValues = {
   id?: string;
@@ -26,248 +38,326 @@ export type ProductFormValues = {
   isFeatured: boolean;
 };
 
-export const EMPTY_PRODUCT: ProductFormValues = {
-  name: "",
-  slug: "",
-  categoryId: null,
-  kind: "standard",
-  shortDescription: "",
-  descriptionHtml: "",
-  specs: [],
-  customization: null,
-  bundleNote: "",
-  leadTimeDays: null,
-  isReturnable: true,
-  isActive: false,
-  isFeatured: false,
-};
+/** Everything the form holds, pictures excepted. */
+export type ProductDraft = { product: ProductFormValues; tagIds: string[] } & Catalog;
 
+export type SaveProduct = (
+  draft: { product: ProductInput; tagIds: string[] } & Catalog,
+  /** What it was opened with, and which parts are no longer the same. */
+  opened: ProductDraft,
+  changed: { product: boolean; catalog: boolean; tags: boolean },
+) => Promise<{ ok: true; message: string } | { error: string; stockChanged?: boolean }>;
+
+const LIST = "/admin/products";
 const DEFAULT_PLATE = { mainMax: 8, subMax: 20, logo: true };
 
+/** The fields that can be refused, and which input each is. */
+const INPUT = { name: "p-name", slug: "p-slug", leadTimeDays: "p-lead", mainMax: "p-main", subMax: "p-sub" };
+type Refusable = keyof typeof INPUT;
+
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+const KINDS = [
+  { value: "standard", label: "Энгийн бараа" },
+  { value: "plate", label: "Дугаар / тохируулгатай" },
+];
+const STATUSES = [
+  { value: "hidden", label: "Нуусан", hint: "Сайтад харагдахгүй" },
+  { value: "active", label: "Идэвхтэй", hint: "Сайтад зарагдана" },
+] as const;
+
+/**
+ * One product on one page, saved by one button, new or not. The pictures come
+ * first (`gallery`): they are what one has in hand when starting.
+ */
 export function ProductForm({
   initial,
   categories,
-  top,
-  bottom,
-  onValuesChange,
-  create,
+  tags,
+  images,
+  live = [],
+  gallery,
+  save,
+  submitLabel,
+  unsavedImages = false,
+  children,
 }: {
-  initial: ProductFormValues;
+  initial: ProductDraft;
   categories: { id: string; name: string }[];
-  /** Extra sections rendered above / below the product fields (new-product form: images, variants, tags). */
-  top?: ReactNode;
-  bottom?: ReactNode;
-  onValuesChange?: (values: ProductFormValues) => void;
-  /** Replaces the plain insert for a new product; returns the new id or an error. */
-  create?: (product: ProductInput) => Promise<{ ok: true; id: string } | { error: string }>;
+  tags: Tag[];
+  /** The pictures a variant can be shown with. */
+  images: { url: string; alt: string }[];
+  /** The variants as they are in the database. */
+  live?: RowVariant[];
+  gallery: (context: AiProductContext, colorValues: string[]) => ReactNode;
+  save: SaveProduct;
+  submitLabel: string;
+  /** Pictures that are lost if the form is left now. */
+  unsavedImages?: boolean;
+  /** Under the buttons. */
+  children?: ReactNode;
 }) {
-  const router = useRouter();
+  const leaveTo = useLeaveTo(LIST);
+  const [confirm, confirmDialog] = useConfirm();
   const [pending, start] = useTransition();
   const [leaving, setLeaving] = useState(false);
-  const [v, setV] = useState(initial);
-  const [slugTouched, setSlugTouched] = useState(Boolean(initial.id));
+  const [uploading, setUploading] = useState(false);
+  const [v, setV] = useState(initial.product);
+  const [catalog, setCatalog] = useState({ options: initial.options, variants: initial.variants });
+  const [tagIds, setTagIds] = useState(initial.tagIds);
+  // What it was opened with: the page's data is refreshed while pictures are saved.
+  const [opened] = useState(initial);
+  const [slugTouched, setSlugTouched] = useState(Boolean(initial.product.id));
+  const [error, setError] = useState<string | null>(null);
+  const [errors, setErrors] = useState<Partial<Record<Refusable, string>>>({});
+  const [showVariantErrors, setShowVariantErrors] = useState(false);
+
+  const changed = {
+    product: !same(v, opened.product),
+    catalog: !same(catalog, { options: opened.options, variants: opened.variants }),
+    tags: !same([...tagIds].sort(), [...opened.tagIds].sort()),
+  };
+  const dirty = changed.product || changed.catalog || changed.tags || unsavedImages;
+  const busy = pending || leaving;
+  const leaveDialog = useLeaveGuard(dirty && !leaving);
+
   const set = <K extends keyof ProductFormValues>(k: K, value: ProductFormValues[K]) => setV((s) => ({ ...s, [k]: value }));
-  const onValuesChangeRef = useRef(onValuesChange);
-  useEffect(() => {
-    onValuesChangeRef.current = onValuesChange;
-  });
-  useEffect(() => {
-    onValuesChangeRef.current?.(v);
-  }, [v]);
+  const refused = (k: Refusable) => ({ id: INPUT[k], "aria-invalid": !!errors[k], "aria-describedby": errors[k] ? `${INPUT[k]}-error` : undefined });
+  const accept = (...keys: Refusable[]) => setErrors((all) => ({ ...all, ...Object.fromEntries(keys.map((k) => [k, undefined])) }));
+  const plate = v.customization ?? DEFAULT_PLATE;
+  const category = categories.find((c) => c.id === v.categoryId)?.name ?? null;
+  const colorValues = catalog.options.filter((o) => o.type === "color").flatMap((o) => o.values.map((x) => x.value).filter(Boolean));
+
+  function leave() {
+    setLeaving(true);
+    leaveTo();
+  }
+
+  async function cancel() {
+    if (dirty) {
+      const ok = await confirm({
+        title: "Хадгалаагүй өөрчлөлт байна",
+        description: "Одоо гарвал энд хийсэн засвар тань алдагдана. Гарах уу?",
+        confirmLabel: "Гарах",
+        cancelLabel: "Үргэлжлүүлэх",
+        destructive: true,
+      });
+      if (!ok) return;
+    }
+    leave();
+  }
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
+    if (busy || uploading) return;
+    const slug = slugify(v.slug);
+    const product: ProductInput = { ...v, slug, specs: v.specs.filter((s) => s.label.trim() && s.value.trim()), customization: v.kind === "plate" ? plate : null };
+    const issues = changed.product || !v.id ? (productSchema.safeParse(product).error?.issues ?? []) : [];
+    const fields: typeof errors = {};
+    let other: string | null = null;
+    for (const issue of issues) {
+      const field = String(issue.path.at(-1));
+      if (field in INPUT) fields[field as Refusable] ??= issue.message;
+      else other ??= issue.message;
+    }
+    const wrong = catalog.variants.filter(variantProblem).length;
+    setErrors(fields);
+    setShowVariantErrors(wrong > 0);
+    setError(other ?? (wrong ? `${wrong} хувилбарын үнийг шалгана уу: «Зарна» тэмдэгтэй бол үнэтэй, хуучин үнэ нь одоогийнхоосоо их байна.` : null));
+    if (issues.length || wrong) return focusInvalid();
     start(async () => {
-      const product: ProductInput = {
-        ...v,
-        specs: v.specs.filter((s) => s.label.trim() && s.value.trim()),
-        customization: v.kind === "plate" ? (v.customization ?? DEFAULT_PLATE) : null,
-      };
-      const r = !v.id && create ? await create(product) : await saveProduct(product);
+      const r = await save({ product, options: catalog.options, variants: fillSkus(catalog.variants, slug, opened.variants), tagIds }, opened, changed).catch(offline);
       if ("error" in r) {
-        toast.error(r.error);
+        setError(r.error);
+        // The new numbers are on the screen now: what is saved next is meant to replace those.
+        if ("stockChanged" in r && r.stockChanged) setCatalog((c) => ({ ...c, variants: c.variants.map((x) => ({ ...x, stockFrom: undefined })) }));
         return;
       }
-      if (v.id) {
-        toast.success("Хадгаллаа");
-        return;
-      }
-      toast.success(create ? `«${v.name}» нэмэгдлээ` : "Бараа үүслээ. Variant, зургаа нэмнэ үү.");
-      setLeaving(true);
-      router.push(`/admin/products/${r.id}`);
+      toast.success(r.message);
+      leave();
     });
   }
-
-  const busy = pending || leaving;
 
   return (
     <form
       onSubmit={submit}
-      // Enter in a single-line field must not submit a long form half-filled (textareas keep their newline).
+      noValidate
+      // Enter in a one-line field must not save a long form half-filled.
       onKeyDown={(e) => {
-        if (e.key === "Enter" && e.target instanceof HTMLInputElement && e.target.type !== "submit") e.preventDefault();
+        if (e.key === "Enter" && e.target instanceof HTMLInputElement) e.preventDefault();
       }}
-      className="flex flex-col gap-6"
+      onChange={() => setError(null)}
+      className="space-y-6"
     >
-      {top}
-      <section className="grid gap-4 rounded border p-5 md:grid-cols-2">
-        <h2 className="text-lg font-semibold md:col-span-2">Үндсэн мэдээлэл</h2>
-        <Field label="Нэр" htmlFor="p-name">
-          <Input
-            id="p-name"
-            required
-            value={v.name}
-            onChange={(e) => {
-              const name = e.target.value;
-              setV((s) => ({ ...s, name, slug: slugTouched ? s.slug : slugify(name) }));
-            }}
-          />
-        </Field>
-        <Field label="Slug (URL)" htmlFor="p-slug" hint={`/products/${v.slug || "..."}`}>
-          <Input
-            id="p-slug"
-            required
-            value={v.slug}
-            pattern="[a-z0-9]+(-[a-z0-9]+)*"
-            onChange={(e) => {
-              setSlugTouched(true);
-              set("slug", e.target.value.toLowerCase());
-            }}
-            onBlur={() => set("slug", slugify(v.slug))}
-          />
-        </Field>
-        <Field label="Ангилал" htmlFor="p-category">
-          <Select id="p-category" value={v.categoryId ?? ""} onChange={(e) => set("categoryId", e.target.value || null)}>
-            <option value="">— Ангилалгүй —</option>
-            {categories.map((c) => (
-              <option key={c.id} value={c.id}>{c.name}</option>
-            ))}
-          </Select>
-        </Field>
-        <Field label="Төрөл" htmlFor="p-kind" hint={v.kind === "plate" ? "Хэрэглэгч бичвэр, лого оруулж захиална" : undefined}>
-          <Select
-            id="p-kind"
-            value={v.kind}
-            onChange={(e) => {
-              const kind = e.target.value as ProductFormValues["kind"];
-              setV((s) => ({ ...s, kind, customization: kind === "plate" ? (s.customization ?? DEFAULT_PLATE) : s.customization }));
-            }}
-          >
-            <option value="standard">Энгийн бараа</option>
-            <option value="plate">Дугаар / тохируулгатай</option>
-          </Select>
-        </Field>
+      {confirmDialog}
+      {leaveDialog}
+      {gallery({ name: v.name, category, shortDescription: v.shortDescription || null }, colorValues)}
+
+      <FormCard title="Үндсэн мэдээлэл">
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Нэр" htmlFor="p-name" error={errors.name}>
+            <Input
+              {...refused("name")}
+              maxLength={160}
+              value={v.name}
+              onChange={(e) => {
+                const name = e.target.value;
+                accept("name", ...(slugTouched ? [] : (["slug"] as const)));
+                setV((s) => ({ ...s, name, slug: slugTouched ? s.slug : slugify(name) }));
+              }}
+            />
+          </Field>
+          <Field label="Slug (хаяг)" htmlFor="p-slug" tip={`Дэлгүүр дэх хаяг: /products/${v.slug || "…"}. Солибол хуучин холбоос ажиллахаа болино.`} error={errors.slug}>
+            <Input
+              {...refused("slug")}
+              maxLength={80}
+              value={v.slug}
+              onChange={(e) => {
+                setSlugTouched(true);
+                accept("slug");
+                set("slug", e.target.value.toLowerCase());
+              }}
+              onBlur={() => set("slug", slugify(v.slug))}
+            />
+          </Field>
+          <Field label="Ангилал" htmlFor="p-category">
+            <Select
+              id="p-category"
+              value={v.categoryId ?? ""}
+              onValueChange={(id) => set("categoryId", id || null)}
+              options={[{ value: "", label: "Ангилалгүй" }, ...categories.map((c) => ({ value: c.id, label: c.name }))]}
+            />
+          </Field>
+          <Field label="Төрөл" htmlFor="p-kind" tip="Дугаар / тохируулгатай барааг захиалахдаа хэрэглэгч бичвэр, лого оруулна.">
+            <Select id="p-kind" value={v.kind} onValueChange={(kind) => set("kind", kind as ProductFormValues["kind"])} options={KINDS} />
+          </Field>
+          <Field label="Хийгдэх хугацаа (хоног)" htmlFor="p-lead" tip="Захиалгаар хийдэг бол хэдэн хоногт бэлэн болохыг бичнэ. Хоосон бол бэлэн бараа." error={errors.leadTimeDays}>
+            <Input
+              {...refused("leadTimeDays")}
+              type="number"
+              inputMode="numeric"
+              min={0}
+              max={365}
+              placeholder="Бэлэн бараа"
+              value={v.leadTimeDays ?? ""}
+              onChange={(e) => {
+                accept("leadTimeDays");
+                set("leadTimeDays", e.target.value === "" ? null : Number(e.target.value));
+              }}
+            />
+          </Field>
+          <Field label="Багцын тайлбар" htmlFor="p-bundle">
+            <Input id="p-bundle" maxLength={200} placeholder="Жишээ: Нэг иж бүрдэлд 4 ширхэг" value={v.bundleNote} onChange={(e) => set("bundleNote", e.target.value)} />
+          </Field>
+        </div>
 
         {v.kind === "plate" ? (
-          <div className="grid gap-4 rounded bg-muted p-4 sm:grid-cols-3 md:col-span-2">
-            <Field label="Үндсэн бичвэр (тэмдэгт)" htmlFor="p-main">
-              <Input
-                id="p-main"
-                type="number"
-                min={1}
-                max={40}
-                value={v.customization?.mainMax ?? DEFAULT_PLATE.mainMax}
-                onChange={(e) => set("customization", { ...(v.customization ?? DEFAULT_PLATE), mainMax: Number(e.target.value) })}
-              />
-            </Field>
-            <Field label="Дэд бичвэр (тэмдэгт)" htmlFor="p-sub" hint="0 бол дэд бичвэргүй">
-              <Input
-                id="p-sub"
-                type="number"
-                min={0}
-                max={60}
-                value={v.customization?.subMax ?? DEFAULT_PLATE.subMax}
-                onChange={(e) => set("customization", { ...(v.customization ?? DEFAULT_PLATE), subMax: Number(e.target.value) })}
-              />
-            </Field>
-            <Check
-              label="Лого оруулах боломжтой"
-              checked={v.customization?.logo ?? DEFAULT_PLATE.logo}
-              onChange={(logo) => set("customization", { ...(v.customization ?? DEFAULT_PLATE), logo })}
-            />
+          <div className="space-y-4 rounded-xl bg-secondary/40 p-4">
+            <h3 className="text-sm font-medium">Дугаарын тохиргоо</h3>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field label="Үндсэн бичвэр (тэмдэгт)" htmlFor="p-main" error={errors.mainMax}>
+                <Input
+                  {...refused("mainMax")}
+                  type="number"
+                  inputMode="numeric"
+                  min={1}
+                  max={40}
+                  value={plate.mainMax || ""}
+                  onChange={(e) => {
+                    accept("mainMax");
+                    set("customization", { ...plate, mainMax: Number(e.target.value) });
+                  }}
+                />
+              </Field>
+              <Field label="Дэд бичвэр (тэмдэгт)" htmlFor="p-sub" tip="0 бол дэд бичвэргүй." error={errors.subMax}>
+                <Input
+                  {...refused("subMax")}
+                  type="number"
+                  inputMode="numeric"
+                  min={0}
+                  max={60}
+                  value={plate.subMax}
+                  onChange={(e) => {
+                    accept("subMax");
+                    set("customization", { ...plate, subMax: Number(e.target.value) });
+                  }}
+                />
+              </Field>
+            </div>
+            <CheckRow label="Хэрэглэгч лого оруулж болно" checked={plate.logo} onChange={(e) => set("customization", { ...plate, logo: e.target.checked })} />
           </div>
         ) : null}
+      </FormCard>
 
-        <Field label="Богино тайлбар" htmlFor="p-short" className="md:col-span-2" hint="Жагсаалт, хайлтын үр дүнд харагдана">
-          <Textarea id="p-short" rows={2} maxLength={300} value={v.shortDescription} onChange={(e) => set("shortDescription", e.target.value)} />
+      <FormCard title="Дэлгэрэнгүй тайлбар">
+        <Field label="Богино тайлбар" htmlFor="p-short" tip="Барааны жагсаалт, хайлтын үр дүнд харагдана.">
+          <Textarea id="p-short" rows={3} maxLength={300} value={v.shortDescription} onChange={(e) => set("shortDescription", e.target.value)} />
         </Field>
-        <Field
-          label="Дэлгэрэнгүй тайлбар (HTML)"
-          htmlFor="p-desc"
-          className="md:col-span-2"
-          hint="Зөвшөөрөгдөх: <p> <h2> <h3> <strong> <em> <ul> <ol> <li> <a> <img> <blockquote> <br>. Бусад нь хадгалахад хасагдана."
-        >
-          <Textarea id="p-desc" rows={10} className="font-mono text-sm" value={v.descriptionHtml} onChange={(e) => set("descriptionHtml", e.target.value)} />
-        </Field>
-      </section>
+        <RichTextField
+          id="p-desc"
+          label="Дэлгэрэнгүй"
+          tip="Барааны хуудасны «Тайлбар» хэсэгт яг ингэж харагдана."
+          value={v.descriptionHtml}
+          onChange={(html) => set("descriptionHtml", html)}
+          onBusyChange={setUploading}
+          placeholder="Материал, хэрэглээ, суурилуулах заавар…"
+          className="min-h-48"
+        />
+      </FormCard>
 
-      <section className="flex flex-col gap-3 rounded border p-5">
-        <div className="flex items-center justify-between">
-          <h2 className="text-lg font-semibold">Үзүүлэлт</h2>
+      <FormCard
+        title="Үзүүлэлт"
+        aside={
           <Button type="button" size="sm" variant="secondary" onClick={() => set("specs", [...v.specs, { label: "", value: "" }])}>
             <Plus aria-hidden /> Мөр нэмэх
           </Button>
-        </div>
+        }
+      >
         {v.specs.length === 0 ? <p className="text-sm text-muted-foreground">Материал, хэмжээ, жин гэх мэт үзүүлэлт нэмнэ үү.</p> : null}
-        {v.specs.map((s, i) => (
-          <div key={i} className="flex gap-2">
-            <Input
-              aria-label="Нэр"
-              placeholder="Материал"
-              className="w-1/3"
-              value={s.label}
-              onChange={(e) => set("specs", v.specs.map((x, j) => (j === i ? { ...x, label: e.target.value } : x)))}
-            />
-            <Input
-              aria-label="Утга"
-              placeholder="Зэвэрдэггүй ган"
-              value={s.value}
-              onChange={(e) => set("specs", v.specs.map((x, j) => (j === i ? { ...x, value: e.target.value } : x)))}
-            />
-            <Button type="button" size="icon" variant="ghost" aria-label="Мөр устгах" onClick={() => set("specs", v.specs.filter((_, j) => j !== i))}>
-              <Trash2 aria-hidden />
-            </Button>
-          </div>
-        ))}
-      </section>
-
-      <section className="grid gap-4 rounded border p-5 md:grid-cols-2">
-        <h2 className="text-lg font-semibold md:col-span-2">Борлуулалт</h2>
-        <Field label="Багцын тайлбар" htmlFor="p-bundle" hint="Жишээ: Нэг иж бүрдэлд 4 ширхэг">
-          <Input id="p-bundle" maxLength={200} value={v.bundleNote} onChange={(e) => set("bundleNote", e.target.value)} />
-        </Field>
-        <Field label="Хийгдэх хугацаа (хоног)" htmlFor="p-lead" hint="Захиалгаар хийдэг бол. Хоосон = бэлэн бараа">
-          <Input
-            id="p-lead"
-            type="number"
-            min={0}
-            max={365}
-            value={v.leadTimeDays ?? ""}
-            onChange={(e) => set("leadTimeDays", e.target.value === "" ? null : Number(e.target.value))}
-          />
-        </Field>
-        <div className="flex flex-wrap gap-x-8 gap-y-3 md:col-span-2">
-          <Check label="Идэвхтэй (дэлгүүрт харагдана)" checked={v.isActive} onChange={(x) => set("isActive", x)} />
-          <Check label="Онцлох" checked={v.isFeatured} onChange={(x) => set("isFeatured", x)} />
-          <Check label="Буцаах боломжтой" checked={v.isReturnable} onChange={(x) => set("isReturnable", x)} />
+        <div className="space-y-2">
+          {v.specs.map((s, i) => {
+            const patch = (p: Partial<typeof s>) => set("specs", v.specs.map((x, j) => (j === i ? { ...x, ...p } : x)));
+            return (
+              <div key={i} className="flex gap-2">
+                <Input aria-label={`${i + 1}-р үзүүлэлтийн нэр`} placeholder="Материал" maxLength={80} className="w-1/3" value={s.label} onChange={(e) => patch({ label: e.target.value })} />
+                <Input aria-label={`${s.label || `${i + 1}-р үзүүлэлт`}: утга`} placeholder="Зэвэрдэггүй ган" maxLength={300} className="flex-1" value={s.value} onChange={(e) => patch({ value: e.target.value })} />
+                <Button type="button" size="icon" variant="ghost" className="max-md:size-11" aria-label={`${s.label || `${i + 1}-р үзүүлэлт`}: устгах`} onClick={() => set("specs", v.specs.filter((_, j) => j !== i))}>
+                  <Trash2 aria-hidden />
+                </Button>
+              </div>
+            );
+          })}
         </div>
-      </section>
+      </FormCard>
 
-      {bottom}
+      <VariantsEditor
+        slug={v.slug}
+        options={catalog.options}
+        variants={catalog.variants}
+        opened={opened.variants}
+        onChange={setCatalog}
+        images={images}
+        live={live}
+        showErrors={showVariantErrors}
+      />
 
-      <div className={create ? "sticky bottom-0 z-10 -mx-1 flex items-center gap-3 border-t bg-background px-1 py-3" : "flex gap-2"}>
-        <Button type="submit" disabled={busy}>{busy ? "Хадгалж байна…" : v.id ? "Хадгалах" : create ? "Бараа нэмэх" : "Бараа үүсгэх"}</Button>
-        {create ? <span className="text-sm text-muted-foreground">Зураг, variant, шошго бүгд хамт хадгалагдана.</span> : null}
-      </div>
+      <FormCard title="Шошго ба төлөв">
+        <ChoiceGroup label="Барааны төлөв" name="status" options={STATUSES} value={v.isActive ? "active" : "hidden"} onChange={(s) => set("isActive", s === "active")} />
+        <div className="grid gap-2 sm:grid-cols-2">
+          <CheckRow label="Онцлох бараа" hint="Нүүр хуудасны «Онцлох» хэсэгт гарна." checked={v.isFeatured} onChange={(e) => set("isFeatured", e.target.checked)} />
+          <CheckRow label="Буцаах боломжтой" hint="Хэрэглэгч буцаалтын хүсэлт гаргаж чадна." checked={v.isReturnable} onChange={(e) => set("isReturnable", e.target.checked)} />
+        </div>
+        <TagsPicker allTags={tags} selected={tagIds} onChange={setTagIds} />
+      </FormCard>
+
+      <FormActionBar error={error} hint={v.id ? (dirty ? "Хадгалаагүй өөрчлөлт байна" : "Өөрчлөлт алга") : "Шинэ бараа: хадгалмагц жагсаалтад нэмэгдэнэ"}>
+        <Button type="button" variant="ghost" disabled={busy} onClick={() => void cancel()}>
+          Болих
+        </Button>
+        <Button type="submit" loading={busy} disabled={uploading}>
+          {submitLabel}
+        </Button>
+      </FormActionBar>
+      {children}
     </form>
-  );
-}
-
-export function Check({ label, checked, onChange }: { label: string; checked: boolean; onChange: (v: boolean) => void }) {
-  return (
-    <label className="flex cursor-pointer items-center gap-2 text-sm font-semibold">
-      <input type="checkbox" className="size-4 accent-foreground" checked={checked} onChange={(e) => onChange(e.target.checked)} />
-      {label}
-    </label>
   );
 }

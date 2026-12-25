@@ -1,5 +1,6 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { likeTerm } from "@/features/admin/like-term";
 import type { DateRange } from "../range";
 import type { PaymentMethod } from "./schemas";
 
@@ -118,11 +119,6 @@ export type UnitCostRow = {
 
 export const UNIT_COSTS_PER_PAGE = 50;
 
-/** Strip characters that would break a PostgREST `or=` filter. */
-function searchTerm(q: string | undefined) {
-  return (q ?? "").replace(/[%,()*\\:"']/g, " ").trim().slice(0, 60);
-}
-
 export async function listUnitCosts(
   db: SupabaseClient,
   opts: { q?: string; missing?: boolean; page: number },
@@ -142,7 +138,7 @@ export async function listUnitCosts(
     .order("price")
     .range(opts.page * UNIT_COSTS_PER_PAGE, (opts.page + 1) * UNIT_COSTS_PER_PAGE - 1);
 
-  const term = searchTerm(opts.q);
+  const term = likeTerm((opts.q ?? "").slice(0, 60));
   if (term) {
     const { data: ps } = await db.from("products").select("id").ilike("name", `%${term}%`).limit(200);
     const ids = ((ps ?? []) as Row[]).map((p) => String(p.id));
@@ -151,7 +147,8 @@ export async function listUnitCosts(
   if (opts.missing && costs.size) q = q.not("id", "in", `(${[...costs.keys()].join(",")})`);
 
   const { data, count, error } = await q;
-  if (error) return { ...empty, error: costsErrorMessage(error.message) };
+  // PGRST103: a page past the last one, which the page itself leaves.
+  if (error && error.code !== "PGRST103") return { ...empty, error: costsErrorMessage(error.message) };
   return {
     error: null,
     total: count ?? 0,

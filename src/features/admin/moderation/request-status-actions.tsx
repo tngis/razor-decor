@@ -1,36 +1,47 @@
 "use client";
 
-import { useTransition } from "react";
+import { Check, PhoneCall, Undo2 } from "lucide-react";
+import { useState, useTransition } from "react";
 import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
+import { Button } from "@/features/admin/ui/button";
+import { offline } from "@/features/admin/ui/offline";
 import { setRequestStatus } from "./actions";
 import { REQUEST_STATUS_LABEL, type RequestStatus } from "./labels";
 
-const NEXT: Record<RequestStatus, RequestStatus[]> = {
-  new: ["contacted", "closed"],
-  contacted: ["closed"],
-  closed: ["new"],
+type Step = { to: RequestStatus; label: string; icon: typeof Check; variant: "primary" | "secondary" | "ghost" };
+
+const STEPS: Record<RequestStatus, Step[]> = {
+  new: [
+    { to: "contacted", label: "Холбогдсон", icon: PhoneCall, variant: "primary" },
+    { to: "closed", label: "Хаах", icon: Check, variant: "secondary" },
+  ],
+  contacted: [{ to: "closed", label: "Хаах", icon: Check, variant: "primary" }],
+  closed: [{ to: "new", label: "Дахин нээх", icon: Undo2, variant: "ghost" }],
 };
 
-export function RequestStatusActions({ kind, id, status }: { kind: "feedback" | "custom_requests"; id: string; status: RequestStatus }) {
+export function RequestStatusActions({ kind, id, status, who }: { kind: "feedback" | "custom_requests"; id: string; status: RequestStatus; who: string }) {
   const [pending, start] = useTransition();
+  const [active, setActive] = useState<RequestStatus>();
   return (
     <div className="flex flex-wrap gap-2">
-      {NEXT[status].map((s) => (
+      {STEPS[status].map((s) => (
         <Button
-          key={s}
+          key={s.to}
           size="sm"
-          variant={s === "contacted" ? "primary" : s === "new" ? "ghost" : "outline"}
+          variant={s.variant}
+          aria-label={`${who}: ${s.label.toLowerCase()}`}
+          loading={pending && active === s.to}
           disabled={pending}
-          onClick={() =>
+          onClick={() => {
+            setActive(s.to);
             start(async () => {
-              const r = await setRequestStatus(kind, id, s);
+              const r = await setRequestStatus(kind, id, s.to).catch(offline);
               if ("error" in r) toast.error(r.error);
-              else toast.success(`${REQUEST_STATUS_LABEL[s]} болголоо`);
-            })
-          }
+              else toast.success(`Төлөв «${REQUEST_STATUS_LABEL[s.to]}» боллоо.`);
+            });
+          }}
         >
-          {s === "new" ? "Дахин нээх" : `→ ${REQUEST_STATUS_LABEL[s]}`}
+          <s.icon aria-hidden /> {s.label}
         </Button>
       ))}
     </div>

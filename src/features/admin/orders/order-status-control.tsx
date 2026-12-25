@@ -1,140 +1,203 @@
 "use client";
 
+import { PackageCheck, Undo2 } from "lucide-react";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Sheet, SheetContent } from "@/components/ui/sheet";
+import { Button } from "@/features/admin/ui/button";
+import { Separator } from "@/features/admin/ui/card";
+import { useConfirm } from "@/features/admin/ui/confirm";
+import { Input } from "@/features/admin/ui/input";
+import { offline } from "@/features/admin/ui/offline";
+import { ORDER_STATUS_LABEL } from "@/features/orders/status";
+import { formatDateTime } from "@/lib/format";
 import type { OrderStatus } from "@/types/domain";
 import { markOrderPaidManually, setOrderStatus } from "../actions";
 
-type Transition = { to: OrderStatus; label: string; hint: string; confirm?: string; variant?: "primary" | "outline" | "danger"; superOnly?: boolean };
+type Transition = {
+  to: OrderStatus;
+  label: string;
+  hint: string;
+  /** Asked before the change; the hint is said there again. */
+  confirm?: string;
+  tone?: "primary" | "secondary" | "danger";
+  superOnly?: boolean;
+};
 
-/** Vonscent's per-status buttons, on Razor's statuses (the SQL enforces the same table). */
+const CANCEL_HINT = "Бараа нөөцөд буцна, ашигласан оноо эргэж, олгосон оноо хасагдана. Мөнгийг гараар буцаана.";
+const cancelPaid = (confirm: string): Transition => ({ to: "cancelled", label: "Захиалга цуцлах", hint: CANCEL_HINT, confirm, tone: "danger" });
+
+/** What may follow each status (the SQL enforces the same table). «Бэлдсэн» has its own button above. */
 const TRANSITIONS: Partial<Record<OrderStatus, Transition[]>> = {
-  pending_payment: [
-    { to: "cancelled", label: "Захиалга цуцлах", hint: "Нөөцөлсөн бараа чөлөөлөгдөнө.", confirm: "Төлөгдөөгүй захиалгыг цуцлах уу?", variant: "danger" },
-  ],
+  pending_payment: [{ to: "cancelled", label: "Захиалга цуцлах", hint: "Нөөцөлсөн бараа чөлөөлөгдөнө.", confirm: "Төлөгдөөгүй захиалгыг цуцлах уу?", tone: "danger" }],
   paid: [
-    { to: "processing", label: "Бэлдсэн гэж тэмдэглэх", hint: "Бараа савлагдаж, хүргэлтэд бэлэн болсон." },
-    { to: "shipped", label: "Хүргэлтэд гаргах", hint: "Хэрэглэгчид «хүргэлтэнд гарлаа» SMS очно." },
-    { to: "cancelled", label: "Захиалга цуцлах", hint: "Бараа нөөцөд буцна, ашигласан оноо эргэж, олгосон оноо хасагдана. Мөнгийг гараар буцаана.", confirm: "Төлөгдсөн захиалгыг цуцлах уу? Мөнгө буцаах шаардлагатай болно.", variant: "danger" },
+    { to: "shipped", label: "Хүргэлтэд гаргах", hint: "Харилцагчид «хүргэлтэнд гарлаа» SMS очно.", tone: "secondary" },
+    cancelPaid("Төлөгдсөн захиалгыг цуцлах уу?"),
   ],
-  processing: [
-    { to: "shipped", label: "Хүргэлтэд гаргах", hint: "Хэрэглэгчид «хүргэлтэнд гарлаа» SMS очно." },
-    { to: "paid", label: "Бэлдсэнийг буцаах", hint: "Бэлдэх захиалгын жагсаалт руу буцна.", variant: "outline" },
-    { to: "cancelled", label: "Захиалга цуцлах", hint: "Бараа нөөцөд буцна, ашигласан оноо эргэж, олгосон оноо хасагдана. Мөнгийг гараар буцаана.", confirm: "Төлөгдсөн захиалгыг цуцлах уу? Мөнгө буцаах шаардлагатай болно.", variant: "danger" },
-  ],
+  processing: [{ to: "shipped", label: "Хүргэлтэд гаргах", hint: "Харилцагчид «хүргэлтэнд гарлаа» SMS очно." }, cancelPaid("Төлөгдсөн захиалгыг цуцлах уу?")],
   shipped: [
-    { to: "delivered", label: "Хүргэгдсэн гэж бүртгэх", hint: "Хэрэглэгч үнэлгээ өгөх боломжтой болно." },
-    { to: "processing", label: "Хүргэлтээс буцаасан", hint: "Хүргэгч барааг буцааж авчирсан (хүлээн аваагүй).", confirm: "Хүргэлтээс буцаасан гэж бүртгэх үү?", variant: "outline" },
-    { to: "cancelled", label: "Захиалга цуцлах", hint: "Бараа нөөцөд буцна, ашигласан оноо эргэж, олгосон оноо хасагдана. Мөнгийг гараар буцаана.", confirm: "Хүргэлтэнд гарсан захиалгыг цуцлах уу?", variant: "danger" },
+    { to: "delivered", label: "Хүргэгдсэн гэж бүртгэх", hint: "Харилцагч үнэлгээ өгөх боломжтой болно." },
+    {
+      to: "processing",
+      label: "Хүргэлтээс буцаасан",
+      hint: "Хүргэгч барааг буцааж авчирсан (хүлээн аваагүй).",
+      confirm: "Хүргэлтээс буцаасан гэж бүртгэх үү?",
+      tone: "secondary",
+    },
+    cancelPaid("Хүргэлтэнд гарсан захиалгыг цуцлах уу?"),
   ],
   delivered: [
-    { to: "returned", label: "Буцаалт бүртгэх", hint: "Хэрэглэгч барааг буцаасан.", confirm: "Буцаалт бүртгэх үү?", variant: "outline" },
-    { to: "shipped", label: "Хүргэлт рүү буцаах", hint: "Андуурч бүртгэсэн бол (супер админ).", confirm: "Хүргэгдсэн төлөвийг буцаах уу?", variant: "outline", superOnly: true },
+    { to: "returned", label: "Буцаалт бүртгэх", hint: "Харилцагч барааг буцаасан.", confirm: "Буцаалт бүртгэх үү?", tone: "secondary" },
+    { to: "shipped", label: "Хүргэлт рүү буцаах", hint: "Андуурч бүртгэсэн бол (супер админ).", confirm: "Хүргэгдсэн төлөвийг буцаах уу?", tone: "secondary", superOnly: true },
   ],
 };
 
-export function OrderStatusControl({ orderId, status, superAdmin }: { orderId: string; status: OrderStatus; superAdmin: boolean }) {
+const ENDED: Partial<Record<OrderStatus, string>> = { cancelled: "цуцлагдсан", returned: "буцаагдсан", delivered: "хүргэгдэж дууссан" };
+
+/** Everything staff can do to the order: prepared, its status, its payment. */
+export function OrderStatusControl({
+  orderId,
+  orderNumber,
+  status,
+  paid,
+  preparedAt,
+  superAdmin,
+}: {
+  orderId: string;
+  orderNumber: string;
+  status: OrderStatus;
+  paid: boolean;
+  preparedAt: string | null;
+  superAdmin: boolean;
+}) {
   const [pending, start] = useTransition();
   const [note, setNote] = useState("");
-  const [confirming, setConfirming] = useState<Transition | null>(null);
+  const [active, setActive] = useState("");
+  const [confirm, confirmDialog] = useConfirm();
   const options = (TRANSITIONS[status] ?? []).filter((t) => !t.superOnly || superAdmin);
 
-  function run(t: Transition) {
+  /** One change at a time; the pressed button shows the spinner. */
+  function run(key: string, action: () => Promise<{ error: string } | { ok: true; smsFailed?: boolean }>, done: string) {
+    setActive(key);
     start(async () => {
-      const r = await setOrderStatus(orderId, t.to, note);
-      if ("error" in r) toast.error(r.error);
-      else {
-        toast.success(`${t.label}: амжилттай`);
-        setNote("");
-      }
-      setConfirming(null);
+      const r = await action().catch(offline);
+      if ("error" in r) return void toast.error(r.error);
+      toast.success(done);
+      if (r.smsFailed) toast.warning("Харилцагчид SMS явсангүй. Утсаар мэдэгдээрэй.");
+      // The note went with the change of status; marking paid does not take one.
+      if (key !== "paid") setNote("");
     });
   }
+  const move = (key: string, to: OrderStatus, done: string) => run(key, () => setOrderStatus(orderId, status, to, note), done);
+  const busy = (key: string) => pending && active === key;
 
-  if (!options.length) {
-    return (
-      <p className="text-sm text-muted-foreground">
-        Захиалга {status === "cancelled" ? "цуцлагдсан" : status === "returned" ? "буцаагдсан" : "хүргэгдэж дууссан"} тул цаашид төлөв өөрчлөгдөхгүй.
-        {status === "delivered" ? "" : " Андуурсан бол супер админд хандана уу."}
-      </p>
-    );
+  async function change(t: Transition) {
+    if (t.confirm) {
+      const ok = await confirm({
+        title: t.confirm,
+        description: note.trim() ? `${t.hint} Тэмдэглэл: ${note.trim()}` : t.hint,
+        confirmLabel: t.label,
+        destructive: t.tone === "danger",
+      });
+      if (!ok) return;
+    }
+    move(t.to, t.to, `Төлөв «${ORDER_STATUS_LABEL[t.to]}» боллоо.`);
   }
 
   return (
-    <div className="flex flex-col gap-3">
-      {status === "pending_payment" ? <MarkPaid orderId={orderId} /> : null}
-      {options.map((t) => (
-        <div key={t.to + t.label} className="flex flex-col gap-1">
-          <Button variant={t.variant ?? "primary"} block disabled={pending} onClick={() => (t.confirm ? setConfirming(t) : run(t))}>
-            {t.label}
+    <div className="space-y-5">
+      {confirmDialog}
+
+      {status === "paid" ? (
+        <Button
+          block
+          className="h-11 md:h-10"
+          loading={busy("prepare")}
+          disabled={pending}
+          onClick={() => move("prepare", "processing", `${orderNumber} захиалгыг бэлдсэн гэж тэмдэглэлээ.`)}
+        >
+          <PackageCheck /> Бэлдсэн гэж тэмдэглэх
+        </Button>
+      ) : status === "processing" ? (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="flex items-center gap-1.5 text-sm font-medium text-success">
+            <PackageCheck className="size-4" aria-hidden />
+            Бэлдсэн{preparedAt ? ` · ${formatDateTime(preparedAt)}` : ""}
+          </p>
+          <Button
+            variant="ghost"
+            size="sm"
+            loading={busy("prepare")}
+            disabled={pending}
+            onClick={() => move("prepare", "paid", `${orderNumber} захиалгыг бэлдэгдээгүй болгож буцаалаа.`)}
+          >
+            <Undo2 /> Буцаах
           </Button>
-          <span className="text-[12px] text-muted-foreground">{t.hint}</span>
         </div>
-      ))}
-      <Input value={note} onChange={(e) => setNote(e.target.value)} maxLength={300} placeholder="Тэмдэглэл (заавал биш)" aria-label="Төлөвийн тэмдэглэл" className="h-10 text-sm" />
+      ) : null}
 
-      <Sheet open={!!confirming} onOpenChange={(o) => !o && setConfirming(null)}>
-        {confirming ? (
-          <SheetContent side="center" title={confirming.confirm ?? confirming.label}>
-            <div className="flex flex-col gap-4 p-5">
-              <p className="text-[15px] text-muted-foreground">{confirming.hint}</p>
-              {note ? <p className="text-sm">Тэмдэглэл: {note}</p> : null}
-              <div className="flex justify-end gap-2">
-                <Button variant="ghost" onClick={() => setConfirming(null)}>
-                  Болих
-                </Button>
-                <Button variant={confirming.variant === "danger" ? "danger" : "primary"} disabled={pending} onClick={() => run(confirming)}>
-                  {confirming.label}
-                </Button>
-              </div>
+      <section className="space-y-2">
+        <h3 className="text-sm font-medium">Төлөв</h3>
+        {options.length === 0 ? (
+          <p className="rounded-md bg-secondary px-3 py-2 text-sm text-muted-foreground">
+            Захиалга {ENDED[status]} тул цаашид төлөв өөрчлөгдөхгүй. Андуурсан бол супер админд хандана уу.
+          </p>
+        ) : (
+          <>
+            <Input value={note} onChange={(e) => setNote(e.target.value)} maxLength={300} placeholder="Тэмдэглэл (заавал биш)" aria-label="Төлөв солих тэмдэглэл" />
+            <div className="space-y-3">
+              {options.map((t) => (
+                <div key={t.to} className="space-y-1">
+                  <Button variant={t.tone ?? "primary"} block className="h-11 md:h-10" loading={busy(t.to)} disabled={pending} onClick={() => void change(t)}>
+                    {t.label}
+                  </Button>
+                  <p className="text-xs text-muted-foreground">{t.hint}</p>
+                </div>
+              ))}
             </div>
-          </SheetContent>
-        ) : null}
-      </Sheet>
-    </div>
-  );
-}
+          </>
+        )}
+      </section>
 
-function MarkPaid({ orderId }: { orderId: string }) {
-  const [pending, start] = useTransition();
-  const [open, setOpen] = useState(false);
-  return (
-    <div className="flex flex-col gap-1 rounded bg-warning/10 p-3">
-      <span className="text-sm font-medium">Төлбөр төлөгдөөгүй</span>
-      <span className="text-[12px] text-muted-foreground">Дансаар эсвэл бэлнээр төлсөн бол гараар тэмдэглэнэ. QPay-ээр төлөгдвөл автоматаар шинэчлэгдэнэ.</span>
-      <Button size="sm" variant="outline" className="mt-1" onClick={() => setOpen(true)}>
-        Төлсөн гэж тэмдэглэх
-      </Button>
-      <Sheet open={open} onOpenChange={setOpen}>
-        {open ? (
-          <SheetContent side="center" title="Төлсөн гэж тэмдэглэх үү?">
-            <div className="flex flex-col gap-4 p-5">
-              <p className="text-[15px] text-muted-foreground">Мөнгө орж ирснийг шалгасан эсэхээ нягтална уу. Нөөц хасагдаж, захиалга «Бэлдэх» жагсаалтад орно.</p>
-              <div className="flex justify-end gap-2">
-                <Button variant="ghost" onClick={() => setOpen(false)}>
-                  Болих
-                </Button>
-                <Button
-                  disabled={pending}
-                  onClick={() =>
-                    start(async () => {
-                      const r = await markOrderPaidManually(orderId);
-                      if ("error" in r) toast.error(r.error);
-                      else toast.success("Төлсөн гэж тэмдэглэлээ");
-                      setOpen(false);
-                    })
-                  }
-                >
-                  Төлсөн
-                </Button>
-              </div>
-            </div>
-          </SheetContent>
-        ) : null}
-      </Sheet>
+      <Separator />
+
+      <section className="space-y-2">
+        <div className="flex items-baseline justify-between gap-2">
+          <h3 className="text-sm font-medium">Төлбөр</h3>
+          <span className="text-xs text-muted-foreground">{paid ? "Төлсөн" : "Төлөөгүй"}</span>
+        </div>
+        {status === "pending_payment" ? (
+          <>
+            <Button
+              variant="secondary"
+              block
+              className="h-11 md:h-10"
+              loading={busy("paid")}
+              disabled={pending}
+              onClick={async () => {
+                const ok = await confirm({
+                  title: "Төлсөн гэж тэмдэглэх үү?",
+                  description: "Мөнгө орж ирснийг шалгасан эсэхээ нягтална уу. Нөөц хасагдаж, захиалга «Бэлдэх захиалга» жагсаалтад орно.",
+                  confirmLabel: "Төлсөн",
+                });
+                if (ok) run("paid", () => markOrderPaidManually(orderId), "Төлсөн гэж тэмдэглэлээ.");
+              }}
+            >
+              Төлсөн гэж тэмдэглэх
+            </Button>
+            <p className="text-xs text-muted-foreground">Дансаар эсвэл бэлнээр төлсөн бол гараар тэмдэглэнэ. QPay-ээр төлөгдвөл автоматаар шинэчлэгдэнэ.</p>
+          </>
+        ) : status === "cancelled" ? (
+          paid ? (
+            <p className="rounded-md bg-danger/10 px-3 py-2 text-sm text-danger">Захиалга цуцлагдсан ч мөнгө нь буцаагдаагүй бол харилцагчид гараар шилжүүлнэ үү.</p>
+          ) : (
+            <p className="text-xs text-muted-foreground">Захиалга төлөгдөөгүй цуцлагдсан тул төлбөрийн үйлдэл байхгүй.</p>
+          )
+        ) : status === "returned" ? (
+          <p className="text-xs text-muted-foreground">Буцаасан барааны мөнгийг гараар шилжүүлнэ.</p>
+        ) : (
+          <p className="text-xs text-muted-foreground">Төлбөр буцаах бол эхлээд захиалгыг цуцалж, эсвэл буцаалт бүртгэж, дараа нь мөнгийг гараар шилжүүлнэ.</p>
+        )}
+      </section>
     </div>
   );
 }

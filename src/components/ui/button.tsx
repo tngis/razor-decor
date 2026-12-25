@@ -9,7 +9,7 @@ export const buttonVariants = cva(
   {
     variants: {
       variant: {
-        primary: "relative isolate btn-silver transition-[background-position,filter] duration-700 admin:btn-flat admin:transition-colors admin:duration-150",
+        primary: "relative isolate btn-silver transition-[background-position,filter] duration-700",
         outline: "relative isolate border-[1.5px] border-foreground bg-transparent text-foreground hover:bg-muted has-[>.liquid[data-live]]:border-transparent",
         secondary: "bg-muted text-foreground hover:bg-border",
         ghost: "text-foreground hover:bg-muted",
@@ -31,9 +31,9 @@ export const buttonVariants = cva(
 type ButtonProps = React.ComponentProps<"button"> & VariantProps<typeof buttonVariants> & { asChild?: boolean; loading?: boolean };
 
 /**
- * In the shop the main button is liquid metal and the outlined one has a rim
- * of it (components/liquid-metal); in the admin the main button is flat
- * black or white (btn-flat) and the outlined one has a plain border.
+ * The main button is liquid metal and the outlined one has a rim of it
+ * (components/liquid-metal). The admin has flat buttons of its own
+ * (features/admin/ui/button).
  *
  * `loading` puts a spinner over the label and blocks further presses. The
  * label keeps its place, so the button does not change size mid-click

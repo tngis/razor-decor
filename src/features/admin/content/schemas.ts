@@ -37,14 +37,14 @@ export const heroSlideSchema = z
     imageUrl: z
       .string()
       .trim()
-      .max(1000)
-      .refine((v) => v === "" || isSafeHref(v), "Зургийн холбоос буруу байна"),
+      .max(1000, "Холбоос хэт урт байна")
+      .refine((v) => v === "" || isSafeHref(v), "Зургийн холбоос «https://»-ээр эхэлнэ"),
     ctaLabel: z.string().trim().max(40, "40 тэмдэгтээс ихгүй"),
     ctaHref: z
       .string()
       .trim()
-      .max(500)
-      .refine((v) => v === "" || isSafeHref(v), "“/” эсвэл “https://”-ээр эхэлнэ"),
+      .max(500, "Хаяг хэт урт байна")
+      .refine((v) => v === "" || isSafeHref(v), "«/» эсвэл «https://»-ээр эхэлнэ"),
     isActive: z.boolean(),
     startsAt: localDateTime,
     endsAt: localDateTime,
@@ -77,10 +77,10 @@ export function heroStatus(s: Pick<HeroSlideRow, "is_active" | "starts_at" | "en
 }
 
 export const HERO_STATUS_LABEL: Record<HeroStatus, string> = {
-  live: "Харагдаж байна",
+  live: "Одоо",
   scheduled: "Товлосон",
-  ended: "Хугацаа дууссан",
-  hidden: "Нуусан",
+  ended: "Дууссан",
+  hidden: "Ноорог",
 };
 
 /* ------------------------------------------------------------------ */

@@ -95,7 +95,7 @@ export async function discardReceipt(path: string): Promise<Result> {
   return { ok: true };
 }
 
-export async function saveCostCategory(input: unknown): Promise<Result> {
+export async function saveCostCategory(input: unknown): Promise<{ ok: true } | { error: string; field?: "code" }> {
   await requireRole(["super_admin"]);
   const parsed = categorySchema.safeParse(input);
   if (!parsed.success) return { error: firstIssue(parsed.error) };
@@ -105,7 +105,7 @@ export async function saveCostCategory(input: unknown): Promise<Result> {
   const { error } = v.id
     ? await supabase.from("cost_categories").update(row).eq("id", v.id)
     : await supabase.from("cost_categories").insert(row);
-  if (error) return { error: dbError(error.message) };
+  if (error) return { error: dbError(error.message), field: error.code === "23505" ? "code" : undefined };
   revalidateFinance();
   return { ok: true };
 }

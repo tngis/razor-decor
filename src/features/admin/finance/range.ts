@@ -88,3 +88,9 @@ export function resolveRange(params: Params, fallback: RangePreset = "30d"): Dat
 export function rangeQuery(range: DateRange): string {
   return new URLSearchParams({ from: range.from, to: range.to }).toString();
 }
+
+/** «2026.11.25 – 2026.12.24» */
+export function rangeLabel({ from, to }: DateRange): string {
+  const dots = (day: string) => day.replaceAll("-", ".");
+  return from === to ? dots(from) : `${dots(from)} – ${dots(to)}`;
+}

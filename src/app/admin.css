@@ -1,0 +1,272 @@
+/* The admin's own look, the same as Vonscent's admin: no outlines, cards are a
+   layer of colour on the page, large corners, one hairline around fields.
+   Set on the root (not on the layout) because dialogs, menus and toasts open
+   outside the layout. Everything here is read only by src/features/admin/ui. */
+:root:has([data-admin]) {
+  --background: #ffffff;
+  --foreground: #0a0a0a;
+  /* The page is slightly grey so white cards stand out; chips that sit on it
+     are a step darker again. */
+  --page: #f5f5f5;
+  --card: #ffffff;
+  --popover: #ffffff;
+  --secondary: #e9e9e9;
+  --muted: #ececec;
+  --muted-foreground: #5f5f5f;
+  --accent: #e0e0e0;
+  /* The main button, the chosen chip: black here, white in the dark theme. */
+  --cta: #171717;
+  --cta-foreground: #ffffff;
+  --danger: #c02626;
+  --danger-foreground: #ffffff;
+  --success: #15803d;
+  --warning: #8a5200;
+  --warning-surface: #fbf3e4;
+  --warning-edge: #ebc35e;
+  --rating: #f0a81c;
+  --border: transparent;
+  --border-strong: transparent;
+  --field-edge: #d8d8d8;
+  --ring: #171717;
+  --chart: #0a0a0a;
+  --chart-soft: #b9b9b9;
+  --shadow-lift: 0 8px 30px -12px rgb(0 0 0 / 0.18);
+  --corner: 0.75rem;
+  --radius-sm: 0.625rem;
+  --radius-md: 0.75rem;
+  --radius-lg: 0.875rem;
+  --radius-xl: 1.125rem;
+  --radius-2xl: 1rem;
+  overscroll-behavior-y: none;
+}
+:root.dark:has([data-admin]) {
+  --background: #000000;
+  --foreground: #ffffff;
+  --page: #060606;
+  --card: #0e0e0e;
+  --popover: #161616;
+  --secondary: #1c1c1c;
+  --muted: #141414;
+  --muted-foreground: #a1a1a1;
+  --accent: #242424;
+  --cta: #ffffff;
+  --cta-foreground: #000000;
+  --danger: #f87171;
+  --danger-foreground: #450a0a;
+  --success: #4ade80;
+  --warning: #e0a355;
+  --warning-surface: color-mix(in oklab, #e0a355 15%, transparent);
+  --warning-edge: color-mix(in oklab, #e0a355 40%, transparent);
+  --rating: #f5b82e;
+  --field-edge: #2e2e2e;
+  --ring: #d4d4d4;
+  --chart: #ffffff;
+  --chart-soft: #5c5c5c;
+  --shadow-lift: 0 8px 30px -12px rgb(0 0 0 / 0.7);
+}
+
+/* While a dialog, a menu or a select is open its library puts `overflow: hidden`
+   on body to hold the page still. globals.css clips html sideways, so body would
+   become a scroll box of its own and all that is sticky (the side menu, the phone's
+   top bar, the save bar) would jump back up the page. With html left alone the
+   rule goes to the window, as the library expects. */
+html:has([data-admin]):has(> body[data-scroll-locked]) {
+  overflow-x: visible;
+}
+
+/* What gets the focus, or is scrolled to, stops clear of the phone's top bar and
+   of the save bar. Not what is in such a bar itself: it is always in view. */
+:root:has([data-admin]) main :where(a, button, input, textarea, img, [tabindex]):not(.sticky *) {
+  scroll-margin-block: 4.5rem 6rem;
+}
+
+/* A piece of the shop inside the admin has the shop's corners too (its colours: globals.css). */
+.shop-look {
+  --radius-sm: 0.25rem;
+  --radius-md: 0.375rem;
+  --radius-lg: 0.5rem;
+  --radius-xl: 0.75rem;
+}
+
+/* Toasts are a card like the rest, in both themes. Only the sign before the
+   words says good or bad. */
+:root:has([data-admin]) [data-sonner-toaster] {
+  --border-radius: 1rem;
+  --normal-bg: var(--popover);
+  --success-bg: var(--popover);
+  --error-bg: var(--popover);
+  --warning-bg: var(--popover);
+  --info-bg: var(--popover);
+  --normal-border: transparent;
+  --success-border: transparent;
+  --error-border: transparent;
+  --warning-border: transparent;
+  --info-border: transparent;
+  --normal-text: var(--foreground);
+  --success-text: var(--foreground);
+  --error-text: var(--foreground);
+  --warning-text: var(--foreground);
+  --info-text: var(--foreground);
+  & [data-sonner-toast] {
+    box-shadow: var(--shadow-lift);
+    &[data-type="success"] [data-icon] {
+      color: var(--success);
+    }
+    &[data-type="error"] [data-icon] {
+      color: var(--danger);
+    }
+    &[data-type] [data-close-button] {
+      background: var(--accent);
+      border-color: transparent;
+    }
+  }
+}
+
+@theme inline {
+  --color-page: var(--page);
+  --color-card: var(--card);
+  --color-popover: var(--popover);
+  --color-secondary: var(--secondary);
+  --color-accent: var(--accent);
+  --color-cta: var(--cta);
+  --color-cta-foreground: var(--cta-foreground);
+  --color-danger-foreground: var(--danger-foreground);
+  --color-warning-surface: var(--warning-surface);
+  --color-chart: var(--chart);
+  --color-chart-soft: var(--chart-soft);
+  /* Thin rules between rows of a card, and the empty part of a progress bar. */
+  --color-hairline: color-mix(in oklab, var(--foreground) 11%, transparent);
+  --color-hairline-strong: color-mix(in oklab, var(--foreground) 16%, transparent);
+  --shadow-lift: var(--shadow-lift);
+  --animate-overlay-in: fade-in 0.2s ease-out;
+  --animate-overlay-out: fade-out 0.15s ease-in forwards;
+  --animate-dialog-in: dialog-in 0.2s ease-out;
+  --animate-dialog-out: dialog-out 0.15s ease-in forwards;
+  --animate-drawer-in: drawer-in 0.3s cubic-bezier(0.32, 0.72, 0, 1);
+  --animate-drawer-out: drawer-out 0.2s ease-in forwards;
+  --animate-drawer-left-in: drawer-left-in 0.3s cubic-bezier(0.32, 0.72, 0, 1);
+  --animate-drawer-left-out: drawer-left-out 0.2s ease-in forwards;
+  --animate-tray-in: tray-in 0.3s cubic-bezier(0.32, 0.72, 0, 1);
+  --animate-tray-out: tray-out 0.2s ease-in forwards;
+}
+
+@keyframes fade-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes dialog-in {
+  from {
+    opacity: 0;
+    scale: 0.95;
+  }
+}
+@keyframes dialog-out {
+  to {
+    opacity: 0;
+    scale: 0.95;
+  }
+}
+@keyframes drawer-in {
+  from {
+    transform: translateX(100%);
+  }
+}
+@keyframes drawer-out {
+  to {
+    transform: translateX(100%);
+  }
+}
+@keyframes drawer-left-in {
+  from {
+    transform: translateX(-100%);
+  }
+}
+@keyframes drawer-left-out {
+  to {
+    transform: translateX(-100%);
+  }
+}
+@keyframes tray-in {
+  from {
+    transform: translateY(100%);
+  }
+}
+@keyframes tray-out {
+  to {
+    transform: translateY(100%);
+  }
+}
+
+/* The only outline in the admin: around fields. Red once the field is invalid,
+   as the small message under it is easy to miss on its own. */
+@utility field-edge {
+  box-shadow: inset 0 0 0 1px var(--field-edge);
+  &[aria-invalid="true"] {
+    box-shadow: inset 0 0 0 1.5px var(--danger);
+  }
+}
+
+/* What lies over a picture: readable on any of them. */
+@utility on-image {
+  background-color: color-mix(in oklab, var(--background) 78%, transparent);
+  backdrop-filter: blur(6px);
+}
+
+/* The text editor (ui/rich-text-editor) brings its own small style sheet, made for black on white. */
+.ProseMirror {
+  & p.is-editor-empty:first-child::before {
+    content: attr(data-placeholder);
+    float: left;
+    height: 0;
+    color: var(--muted-foreground);
+    pointer-events: none;
+  }
+  /* A picture or a line that is picked. */
+  & .ProseMirror-selectednode {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+  & .ProseMirror-gapcursor::after {
+    border-color: var(--foreground);
+  }
+}
+
+@utility no-scrollbar {
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+@layer base {
+  /* Prices and stock are typed, not stepped. */
+  :root:has([data-admin]) input[type="number"] {
+    appearance: textfield;
+    &::-webkit-inner-spin-button,
+    &::-webkit-outer-spin-button {
+      appearance: none;
+      margin: 0;
+    }
+  }
+}
+
+/* A document is ink on white paper whatever the theme, on screen and printed. */
+.print-sheet {
+  --foreground: #111111;
+  --muted-foreground: #555555;
+  --muted: #f3f3f3;
+  --border: #b0b0b0;
+  background: #ffffff;
+  color: #111111;
+  print-color-adjust: exact;
+}
+@media print {
+  body:has(.print-sheet) {
+    background: #ffffff;
+  }
+  .print-sheet {
+    max-width: none;
+    margin: 0;
+  }
+}

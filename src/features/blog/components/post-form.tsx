@@ -1,201 +1,253 @@
 "use client";
 
-import { ExternalLink, ImagePlus, X } from "lucide-react";
+import { ChevronDown, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useRef, useState, useTransition } from "react";
+import { useState } from "react";
 import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
-import { Field, Input, Select, Textarea } from "@/components/ui/input";
 import { slugify } from "@/features/admin/catalog-ops/slug";
+import { fromUbInput } from "@/features/admin/content/schemas";
+import { useLeaveTo } from "@/features/admin/ui/back-link";
+import { Button } from "@/features/admin/ui/button";
+import { Card, FormCard } from "@/features/admin/ui/card";
+import { useConfirm } from "@/features/admin/ui/confirm";
+import { DateTimePicker } from "@/features/admin/ui/date-time-picker";
+import { FormActionBar, focusInvalid, useLeaveGuard } from "@/features/admin/ui/form-parts";
+import { ImageField } from "@/features/admin/ui/image-field";
+import { Field, Input, Textarea } from "@/features/admin/ui/input";
+import { offline } from "@/features/admin/ui/offline";
+import { RichTextField } from "@/features/admin/ui/rich-text-field";
+import { uploadImage } from "@/features/admin/upload-image";
 import { deleteBlogPost, saveBlogPost } from "../actions";
-import { blogPostSchema, parseTags, type BlogPostInput } from "../schema";
-import { IMAGE_TYPES, uploadBlogImage } from "../upload-image";
-import { HtmlEditor } from "./html-editor";
+import { blogDisplayStatus, blogPostSchema, parseTags, type BlogDisplayStatus, type BlogPostInput, type BlogStatus } from "../schema";
 
-type FormState = Omit<BlogPostInput, "tags"> & { tags: string };
-type Errors = Partial<Record<keyof BlogPostInput, string>>;
+const LIST = "/admin/blog";
 
-export function BlogPostForm({ initial }: { initial: BlogPostInput }) {
+/** What is typed; whether it is published is not typed but pressed. */
+type Draft = Omit<BlogPostInput, "tags" | "status"> & { tags: string };
+
+const STATUS_HINT: Record<BlogDisplayStatus, string> = {
+  draft: "Ноорог: зөвхөн энд харагдана",
+  scheduled: "Товлосон: огноо нь болохоор сайтад гарна",
+  published: "Нийтэлсэн: сайтад харагдаж байна",
+};
+
+const statusOf = (status: BlogStatus, publishedAt: string, now: number) => blogDisplayStatus({ status, published_at: fromUbInput(publishedAt) }, now);
+
+export const unpublishQuestion = (title: string) => ({
+  title: "Нийтлэлийг ноорог болгох уу?",
+  description: `«${title}» сайтаас шууд алга болно. Дараа нь дахин нийтэлж болно.`,
+  confirmLabel: "Ноорог болгох",
+  destructive: true,
+});
+
+export const removeQuestion = (title: string) => ({
+  title: "Энэ нийтлэлийг устгах уу?",
+  description: `«${title}» устаж, сайтаас алга болно. Сэргээх боломжгүй.`,
+  confirmLabel: "Устгах",
+  destructive: true,
+});
+
+/** One article: the text on the left as it is read, everything about it on the right. */
+export function BlogPostForm({ initial, serverNow }: { initial: BlogPostInput; serverNow: number }) {
   const router = useRouter();
-  const [v, setV] = useState<FormState>({ ...initial, tags: initial.tags.join(", ") });
-  const [errors, setErrors] = useState<Errors>({});
-  // New posts follow the title until the slug is edited by hand; existing posts keep their URL.
+  const leaveTo = useLeaveTo(LIST);
+  const [confirm, confirmDialog] = useConfirm();
+  const [v, setV] = useState<Draft>(() => {
+    const { id, title, slug, excerpt, coverUrl, bodyHtml, publishedAt, seoTitle, seoDescription, tags } = initial;
+    return { id, title, slug, excerpt, coverUrl, bodyHtml, publishedAt, seoTitle, seoDescription, tags: tags.join(", ") };
+  });
+  const [saved, setSaved] = useState(v);
+  const [status, setStatus] = useState(initial.status);
+  const [now, setNow] = useState(serverNow);
+  const [errors, setErrors] = useState<Partial<Record<keyof BlogPostInput, string>>>({});
+  // A new post's address follows its title until it is written by hand; a saved one keeps its address.
   const [slugTouched, setSlugTouched] = useState(Boolean(initial.id));
-  const [uploading, setUploading] = useState(false);
-  const [pending, start] = useTransition();
-  const fileRef = useRef<HTMLInputElement>(null);
+  const [uploading, setUploading] = useState({ cover: false, body: false });
+  const [busy, setBusy] = useState<BlogStatus | "delete" | null>(null);
 
-  const set = <K extends keyof FormState>(k: K, value: FormState[K]) => {
+  const dirty = JSON.stringify(v) !== JSON.stringify(saved);
+  const leaveDialog = useLeaveGuard(dirty);
+  const published = status === "published";
+  const shown = statusOf(status, saved.publishedAt, now);
+  const waiting = busy !== null || uploading.cover || uploading.body;
+
+  const set = <K extends keyof Draft>(k: K, value: Draft[K]) => {
     setV((p) => ({ ...p, [k]: value }));
     setErrors((e) => ({ ...e, [k]: undefined }));
   };
 
-  function onTitle(title: string) {
-    setV((p) => ({ ...p, title, slug: slugTouched ? p.slug : slugify(title) }));
-    setErrors((e) => ({ ...e, title: undefined, slug: slugTouched ? e.slug : undefined }));
-  }
-
-  async function onCover(file: File) {
-    setUploading(true);
-    try {
-      set("coverUrl", await uploadBlogImage(file));
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Зураг хуулахад алдаа гарлаа");
-    } finally {
-      setUploading(false);
-      if (fileRef.current) fileRef.current.value = "";
-    }
-  }
-
-  function submit(e: React.FormEvent) {
-    e.preventDefault();
-    const parsed = blogPostSchema.safeParse({ ...v, tags: parseTags(v.tags) });
+  async function save(next: BlogStatus) {
+    const draft = { ...v, slug: slugify(v.slug) };
+    const parsed = blogPostSchema.safeParse({ ...draft, status: next, tags: parseTags(v.tags) });
     if (!parsed.success) {
-      const next: Errors = {};
-      for (const issue of parsed.error.issues) next[issue.path[0] as keyof BlogPostInput] ??= issue.message;
-      setErrors(next);
-      toast.error("Талбаруудаа шалгана уу");
-      return;
+      const wrong: typeof errors = {};
+      for (const issue of parsed.error.issues) wrong[issue.path[0] as keyof BlogPostInput] ??= issue.message;
+      setErrors(wrong);
+      return focusInvalid();
     }
-    start(async () => {
-      const r = await saveBlogPost(parsed.data);
-      if ("error" in r) return void toast.error(r.error);
-      toast.success("Хадгаллаа");
-      if (!v.id) router.replace(`/admin/blog/${r.id}`);
-      else router.refresh();
-    });
+    if (shown === "published" && next === "draft" && !(await confirm(unpublishQuestion(saved.title)))) return;
+    setBusy(next);
+    const r = await saveBlogPost(parsed.data).catch(offline);
+    if ("error" in r) {
+      setBusy(null);
+      if (!("field" in r) || !r.field) return void toast.error(r.error);
+      setErrors({ [r.field]: r.error });
+      return focusInvalid();
+    }
+    const at = Date.now();
+    toast.success(
+      next === "draft"
+        ? "Ноорог хадгалагдлаа."
+        : statusOf(next, r.publishedAt, at) === "scheduled"
+          ? `Товлогдлоо: ${r.publishedAt.replaceAll("-", ".").replace("T", " ")}-д гарна.`
+          : published
+            ? "Хадгалагдлаа."
+            : "Нийтлэгдлээ.",
+    );
+    // The button stays busy until the post's own page opens.
+    if (!v.id) return router.replace(`${LIST}/${r.id}`);
+    const done: Draft = { ...draft, publishedAt: r.publishedAt };
+    setSaved(done);
+    // What was typed while it was being saved stays.
+    setV((p) => (p === v ? done : p));
+    setStatus(next);
+    setNow(at);
+    setBusy(null);
   }
 
-  function remove() {
-    if (!v.id || !confirm("Энэ нийтлэлийг устгах уу? Буцаах боломжгүй.")) return;
-    const id = v.id;
-    start(async () => {
-      const r = await deleteBlogPost(id);
-      if ("error" in r) return void toast.error(r.error);
-      toast.success("Устгалаа");
-      router.push("/admin/blog");
-    });
+  async function remove(id: string) {
+    if (!(await confirm(removeQuestion(saved.title)))) return;
+    setBusy("delete");
+    const r = await deleteBlogPost(id).catch(offline);
+    if ("error" in r) {
+      setBusy(null);
+      return void toast.error(r.error);
+    }
+    toast.success("Нийтлэлийг устгалаа.");
+    leaveTo();
   }
+
+  const wrong = (k: keyof Draft) => (errors[k] ? { "aria-invalid": true, "aria-describedby": `${k}-error` } : null);
 
   return (
-    <form onSubmit={submit} className="flex flex-col gap-6" noValidate>
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_320px]">
-        <div className="flex flex-col gap-4">
+    <div className="space-y-6">
+      {confirmDialog}
+      {leaveDialog}
+      <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1fr)_22rem]">
+        <Card className="space-y-5 p-5 sm:p-6">
           <Field label="Гарчиг" htmlFor="title" error={errors.title}>
-            <Input id="title" value={v.title} onChange={(e) => onTitle(e.target.value)} maxLength={200} aria-invalid={!!errors.title} required />
+            <Input
+              id="title"
+              value={v.title}
+              maxLength={200}
+              {...wrong("title")}
+              onChange={(e) => {
+                const title = e.target.value;
+                setV((p) => ({ ...p, title, slug: slugTouched ? p.slug : slugify(title) }));
+                setErrors((p) => ({ ...p, title: undefined, slug: slugTouched ? p.slug : undefined }));
+              }}
+            />
           </Field>
-          <Field label="Slug (URL)" htmlFor="slug" hint={`/blog/${v.slug || "…"}`} error={errors.slug}>
-            <div className="flex gap-2">
-              <Input
-                id="slug"
-                value={v.slug}
-                onChange={(e) => {
-                  setSlugTouched(true);
-                  set("slug", e.target.value.toLowerCase());
-                }}
-                maxLength={100}
-                className="font-mono"
-                aria-invalid={!!errors.slug}
-              />
-              <Button type="button" variant="secondary" onClick={() => set("slug", slugify(v.title))} disabled={!v.title}>
-                Гарчгаас
-              </Button>
-            </div>
+          <Field label="Товч агуулга" htmlFor="excerpt" hint="Жагсаалтын карт болон хайлтын үр дүнд гарах 1–2 өгүүлбэр." error={errors.excerpt}>
+            <Textarea id="excerpt" value={v.excerpt} maxLength={500} rows={2} className="min-h-16" {...wrong("excerpt")} onChange={(e) => set("excerpt", e.target.value)} />
           </Field>
-          <Field label="Товч агуулга" htmlFor="excerpt" hint="Жагсаалтын карт болон хайлтын тайлбарт харагдана." error={errors.excerpt}>
-            <Textarea id="excerpt" value={v.excerpt} onChange={(e) => set("excerpt", e.target.value)} maxLength={500} rows={3} />
-          </Field>
-          <div className="flex flex-col gap-1.5">
-            <label htmlFor="body" className="text-sm font-semibold">Агуулга</label>
-            <HtmlEditor id="body" value={v.bodyHtml} onChange={(s) => set("bodyHtml", s)} rows={22} allowImages invalid={!!errors.bodyHtml} />
-            {errors.bodyHtml ? <p className="text-sm text-danger">{errors.bodyHtml}</p> : null}
-          </div>
+          <RichTextField
+            id="bodyHtml"
+            label="Агуулга"
+            value={v.bodyHtml}
+            onChange={(html) => set("bodyHtml", html)}
+            onBusyChange={(body) => setUploading((u) => ({ ...u, body }))}
+            placeholder="Нийтлэлээ энд бичнэ. Зургийг чирж, хуулж эсвэл зургийн товчоор оруулна."
+            className="min-h-80 md:text-base"
+            error={errors.bodyHtml}
+          />
+        </Card>
+
+        <div className="space-y-6">
+          <FormCard title="Нүүр зураг">
+            <ImageField
+              label="Нүүр зураг"
+              value={v.coverUrl}
+              onChange={(url) => set("coverUrl", url)}
+              upload={(file) => uploadImage(file, "blog")}
+              onBusyChange={(cover) => setUploading((u) => ({ ...u, cover }))}
+              hint="16:9, 1600px орчим өргөн · 8MB хүртэл"
+              className="aspect-video"
+            />
+            <Field label="Эсвэл зургийн холбоос" htmlFor="coverUrl" error={errors.coverUrl}>
+              <Input id="coverUrl" inputMode="url" value={v.coverUrl} maxLength={1000} placeholder="https://…" {...wrong("coverUrl")} onChange={(e) => set("coverUrl", e.target.value)} />
+            </Field>
+          </FormCard>
+
+          <FormCard title="Тохиргоо">
+            <Field label="Нийтлэх огноо" htmlFor="publishedAt" hint="Хоосон бол нийтэлмэгц гарна. Ирээдүйн огноо бол тэр үед өөрөө гарна (Улаанбаатарын цагаар)." error={errors.publishedAt}>
+              <DateTimePicker id="publishedAt" label="Нийтлэх огноо" value={v.publishedAt} onChange={(x) => set("publishedAt", x)} defaultTime="10:00" clearable invalid={!!errors.publishedAt} />
+            </Field>
+            <Field
+              label="Slug (хаяг)"
+              htmlFor="slug"
+              tip={initial.id ? "Солибол нийтлэлийн хуучин холбоос ажиллахаа болино." : "Гарчгийг дагаж бичигдэнэ. Хүсвэл өөрчилж болно."}
+              hint={<span className="wrap-anywhere">/blog/{v.slug || "…"}</span>}
+              error={errors.slug}
+            >
+              <div className="flex gap-2">
+                <Input
+                  id="slug"
+                  value={v.slug}
+                  maxLength={100}
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  {...wrong("slug")}
+                  onChange={(e) => {
+                    setSlugTouched(true);
+                    set("slug", e.target.value.toLowerCase());
+                  }}
+                  onBlur={() => set("slug", slugify(v.slug))}
+                />
+                {slugTouched ? (
+                  <Button type="button" variant="secondary" className="h-11 px-3 md:h-10" disabled={!v.title.trim() || slugify(v.title) === v.slug} onClick={() => set("slug", slugify(v.title))}>
+                    Гарчгаас
+                  </Button>
+                ) : null}
+              </div>
+            </Field>
+            <Field label="Шошго" htmlFor="tags" hint="Таслалаар тусгаарлана." error={errors.tags}>
+              <Input id="tags" value={v.tags} placeholder="Жишээ: обуд, арчилгаа" {...wrong("tags")} onChange={(e) => set("tags", e.target.value)} />
+            </Field>
+            <details className="group" open={Boolean(initial.seoTitle || initial.seoDescription)}>
+              <summary className="flex cursor-pointer list-none items-center justify-between gap-3 text-sm font-medium [&::-webkit-details-marker]:hidden">
+                Хайлтын системд (SEO)
+                <ChevronDown className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180" aria-hidden />
+              </summary>
+              <div className="space-y-4 pt-4">
+                <Field label="SEO гарчиг" htmlFor="seoTitle" hint="Хоосон бол гарчгийг ашиглана." error={errors.seoTitle}>
+                  <Input id="seoTitle" value={v.seoTitle} maxLength={200} {...wrong("seoTitle")} onChange={(e) => set("seoTitle", e.target.value)} />
+                </Field>
+                <Field label="SEO тайлбар" htmlFor="seoDescription" hint={`${v.seoDescription.length}/300 · Хоосон бол товч агуулгыг ашиглана.`} error={errors.seoDescription}>
+                  <Textarea id="seoDescription" value={v.seoDescription} maxLength={300} rows={3} {...wrong("seoDescription")} onChange={(e) => set("seoDescription", e.target.value)} />
+                </Field>
+              </div>
+            </details>
+          </FormCard>
         </div>
-
-        <aside className="flex flex-col gap-4">
-          <Field label="Төлөв" htmlFor="status" error={errors.status}>
-            <Select id="status" value={v.status} onChange={(e) => set("status", e.target.value as FormState["status"])}>
-              <option value="draft">Ноорог</option>
-              <option value="published">Нийтлэх</option>
-            </Select>
-          </Field>
-          <Field
-            label="Нийтлэх огноо (УБ цаг)"
-            htmlFor="publishedAt"
-            hint={v.status === "published" ? "Хоосон бол одоо. Ирээдүйн огноо бол тэр үед автоматаар гарна." : "Нийтлэх үед ашиглагдана."}
-            error={errors.publishedAt}
-          >
-            <Input id="publishedAt" type="datetime-local" value={v.publishedAt} onChange={(e) => set("publishedAt", e.target.value)} />
-          </Field>
-
-          <div className="flex flex-col gap-1.5">
-            <span className="text-sm font-semibold">Нүүр зураг</span>
-            {v.coverUrl ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={v.coverUrl} alt="" className="aspect-[16/9] w-full rounded border object-cover" />
-            ) : (
-              <div className="flex aspect-[16/9] w-full items-center justify-center rounded border border-dashed text-sm text-muted-foreground">Зураггүй</div>
-            )}
-            <div className="flex flex-wrap items-center gap-2">
-              <input
-                ref={fileRef}
-                type="file"
-                accept={IMAGE_TYPES.join(",")}
-                className="sr-only"
-                id="cover-file"
-                onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  if (f) void onCover(f);
-                }}
-              />
-              <Button type="button" variant="outline" size="sm" disabled={uploading} onClick={() => fileRef.current?.click()}>
-                <ImagePlus /> {uploading ? "Хуулж байна…" : v.coverUrl ? "Солих" : "Зураг оруулах"}
-              </Button>
-              {v.coverUrl ? (
-                <Button type="button" variant="ghost" size="sm" onClick={() => set("coverUrl", "")}>
-                  <X /> Хасах
-                </Button>
-              ) : null}
-            </div>
-            <p className="text-[13px] text-muted-foreground">16:9, 1600px орчим өргөн. JPG/PNG/WEBP · 8MB хүртэл.</p>
-            <Input aria-label="Зургийн холбоос" placeholder="эсвэл https://…" value={v.coverUrl} onChange={(e) => set("coverUrl", e.target.value)} aria-invalid={!!errors.coverUrl} />
-            {errors.coverUrl ? <p className="text-sm text-danger">{errors.coverUrl}</p> : null}
-          </div>
-
-          <Field label="Шошго" htmlFor="tags" hint="Таслалаар тусгаарлана. Жишээ: обуд, арчилгаа" error={errors.tags}>
-            <Input id="tags" value={v.tags} onChange={(e) => set("tags", e.target.value)} />
-          </Field>
-
-          <details className="rounded border p-3" open={Boolean(v.seoTitle || v.seoDescription)}>
-            <summary className="cursor-pointer text-sm font-semibold">SEO</summary>
-            <div className="mt-3 flex flex-col gap-3">
-              <Field label="SEO гарчиг" htmlFor="seoTitle" hint="Хоосон бол гарчиг ашиглана." error={errors.seoTitle}>
-                <Input id="seoTitle" value={v.seoTitle} onChange={(e) => set("seoTitle", e.target.value)} maxLength={200} />
-              </Field>
-              <Field label="SEO тайлбар" htmlFor="seoDescription" hint={`${v.seoDescription.length}/300 · Хоосон бол товч агуулга.`} error={errors.seoDescription}>
-                <Textarea id="seoDescription" value={v.seoDescription} onChange={(e) => set("seoDescription", e.target.value)} maxLength={300} rows={3} />
-              </Field>
-            </div>
-          </details>
-        </aside>
       </div>
 
-      <div className="sticky bottom-0 flex flex-wrap gap-3 border-t bg-background py-3">
-        <Button type="submit" disabled={pending || uploading}>{pending ? "Хадгалж байна…" : "Хадгалах"}</Button>
-        <Button type="button" variant="secondary" onClick={() => router.push("/admin/blog")}>Буцах</Button>
-        {v.id && initial.status === "published" ? (
-          <Button type="button" variant="ghost" asChild>
-            <a href={`/blog/${initial.slug}`} target="_blank" rel="noreferrer">
-              <ExternalLink /> Сайтад харах
-            </a>
+      <FormActionBar hint={dirty ? "Хадгалаагүй өөрчлөлт байна" : v.id ? STATUS_HINT[shown] : "Шинэ нийтлэл"}>
+        <Button type="button" variant="secondary" loading={busy === "draft"} disabled={waiting || (!dirty && !published && !!v.id)} onClick={() => void save("draft")}>
+          {published ? "Ноорог болгох" : "Ноорог хадгалах"}
+        </Button>
+        <Button type="button" loading={busy === "published"} disabled={waiting || (published && !dirty)} onClick={() => void save("published")}>
+          {published ? "Хадгалах" : "Нийтлэх"}
+        </Button>
+      </FormActionBar>
+      {v.id ? (
+        <div className="flex justify-end">
+          <Button type="button" variant="ghost" className="text-danger" loading={busy === "delete"} disabled={waiting} onClick={() => void remove(v.id!)}>
+            <Trash2 />
+            Нийтлэлийг устгах
           </Button>
-        ) : null}
-        {v.id ? (
-          <Button type="button" variant="ghost" className="ml-auto text-danger" disabled={pending} onClick={remove}>
-            Устгах
-          </Button>
-        ) : null}
-      </div>
-    </form>
+        </div>
+      ) : null}
+    </div>
   );
 }

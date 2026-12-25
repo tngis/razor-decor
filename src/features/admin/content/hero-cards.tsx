@@ -102,8 +102,11 @@ export function HeroCards({ slides, cncEnabled = true, preview = false }: { slid
   );
 }
 
+/** The admin writes on the card itself: these fields stand in the place of its words, the empty ones too. */
+export type HeroCardFields = { title: React.ReactNode; subtitle: React.ReactNode; ctaLabel: React.ReactNode };
+
 /** Sizes follow the card's own width (cqw), so it reads the same in a phone column and in the admin preview. */
-export function HeroCard({ slide, preview, heading }: { slide: HeroSlideView; preview?: boolean; heading?: "h1" }) {
+export function HeroCard({ slide, preview, heading, fields }: { slide: HeroSlideView; preview?: boolean; heading?: "h1"; fields?: HeroCardFields }) {
   const Heading = preview ? "p" : (heading ?? "h2");
   const card = cn("group @container relative block aspect-video min-w-0 animate-fade-in overflow-hidden rounded-lg bg-muted text-foreground", slide.darkPhoto && "dark");
   const body = (
@@ -122,14 +125,22 @@ export function HeroCard({ slide, preview, heading }: { slide: HeroSlideView; pr
         <HeroArt kind={slide.art ?? "panel"} />
       )}
       <div className={cn("relative flex h-full flex-col justify-center gap-[clamp(8px,2.4cqw,18px)] pl-[clamp(16px,6cqw,52px)]", slide.narrowText ? "w-[52%]" : "w-[57%]")}>
-        <Heading className="line-clamp-3 text-[clamp(20px,6.2cqw,50px)] font-bold leading-[1.1]">{slide.title}</Heading>
-        {slide.subtitle ? (
-          <p className="line-clamp-3 hidden whitespace-pre-line text-pretty text-[clamp(13px,2.4cqw,18px)] leading-normal text-subtle-foreground @sm:block">{slide.subtitle}</p>
+        <Heading className={cn(!fields && "line-clamp-3", "text-[clamp(20px,6.2cqw,50px)] font-bold leading-[1.1]")}>{fields?.title ?? slide.title}</Heading>
+        {slide.subtitle || fields ? (
+          // The clamp first: after `hidden` it would take that away (tailwind-merge).
+          <p className={cn(!fields && "line-clamp-3", "hidden whitespace-pre-line text-pretty text-[clamp(13px,2.4cqw,18px)] leading-normal text-subtle-foreground @sm:block")}>
+            {fields?.subtitle ?? slide.subtitle}
+          </p>
         ) : null}
-        {slide.ctaLabel && slide.ctaHref ? (
-          <span className="relative isolate mt-[1cqw] inline-flex h-[clamp(36px,7cqw,48px)] w-fit items-center gap-1.5 whitespace-nowrap rounded btn-silver px-[clamp(10px,3cqw,24px)] text-[clamp(12px,2.2cqw,15px)] @sm:gap-2 font-semibold transition-[background-position] duration-700">
+        {(slide.ctaLabel && slide.ctaHref) || fields ? (
+          <span
+            className={cn(
+              "relative isolate mt-[1cqw] inline-flex h-[clamp(36px,7cqw,48px)] w-fit items-center gap-1.5 whitespace-nowrap rounded btn-silver px-[clamp(10px,3cqw,24px)] text-[clamp(12px,2.2cqw,15px)] @sm:gap-2 font-semibold transition-[background-position] duration-700",
+              !slide.ctaLabel && "opacity-70 max-md:hidden",
+            )}
+          >
             <LiquidMetal />
-            {slide.ctaLabel} <ArrowRight className="size-4 shrink-0" aria-hidden />
+            {fields?.ctaLabel ?? slide.ctaLabel} <ArrowRight className="size-4 shrink-0" aria-hidden />
           </span>
         ) : null}
       </div>

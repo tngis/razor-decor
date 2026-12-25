@@ -39,3 +39,9 @@ export type RowProduct = {
 };
 
 export const available = (v: Pick<RowVariant, "stock" | "reserved">) => v.stock - v.reserved;
+
+/** A product is as scarce as the scarcest variant it sells: that is the one a customer finds missing. */
+export function productStock(selling: Pick<RowVariant, "stock" | "reserved">[]): StockState {
+  const states = selling.map((v) => stockState(available(v)));
+  return states.includes("out") ? "out" : states.includes("low") ? "low" : "ok";
+}

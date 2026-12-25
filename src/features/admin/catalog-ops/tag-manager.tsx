@@ -1,159 +1,156 @@
 "use client";
 
+import { Trash2 } from "lucide-react";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
-import { Input, Label } from "@/components/ui/input";
+import { Button } from "@/features/admin/ui/button";
+import { Card } from "@/features/admin/ui/card";
+import { useConfirm } from "@/features/admin/ui/confirm";
+import { Dialog, DialogContent } from "@/features/admin/ui/dialog";
+import { focusInvalid } from "@/features/admin/ui/form-parts";
+import { Field, Input } from "@/features/admin/ui/input";
+import { offline } from "@/features/admin/ui/offline";
 import { createTag, deleteTag, updateTag } from "./actions";
 import { slugify } from "./slug";
 
-export type AdminTagRow = { id: string; name: string; slug: string; productCount: number };
+export type AdminTag = { id: string; name: string; slug: string; productCount: number };
 
-export function TagCreateForm() {
-  const [pending, start] = useTransition();
+/** With fewer tags than this all of them are in view anyway. */
+const SEARCH_FROM = 20;
+
+export function TagManager({ tags }: { tags: AdminTag[] }) {
+  const [confirm, confirmDialog] = useConfirm();
+  const [adding, startAdding] = useTransition();
+  const [removing, startRemoving] = useTransition();
   const [name, setName] = useState("");
-  const [slug, setSlug] = useState("");
-  return (
-    <form
-      className="flex flex-col gap-3 rounded border p-4 sm:flex-row sm:items-end"
-      onSubmit={(e) => {
-        e.preventDefault();
-        start(async () => {
-          const r = await createTag({ name, slug });
-          if ("error" in r) toast.error(r.error);
-          else {
-            toast.success("Tag нэмлээ");
-            setName("");
-            setSlug("");
-          }
-        });
-      }}
-    >
-      <div className="flex flex-1 flex-col gap-1.5">
-        <Label htmlFor="tag-name">Нэр</Label>
-        <Input id="tag-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Жишээ: Шинэ ирсэн" maxLength={60} required />
-      </div>
-      <div className="flex flex-1 flex-col gap-1.5">
-        <Label htmlFor="tag-slug">Slug</Label>
-        <Input id="tag-slug" value={slug} onChange={(e) => setSlug(e.target.value)} placeholder={slugify(name) || "автоматаар үүснэ"} maxLength={80} className="font-mono" />
-      </div>
-      <Button type="submit" disabled={pending || !name.trim()}>Нэмэх</Button>
-    </form>
-  );
-}
+  const [error, setError] = useState("");
+  const [filter, setFilter] = useState("");
+  const [editing, setEditing] = useState<AdminTag | null>(null);
+  const q = filter.trim().toLowerCase();
+  const shown = q ? tags.filter((t) => t.name.toLowerCase().includes(q) || t.slug.includes(q)) : tags;
 
-function TagRow({ tag }: { tag: AdminTagRow }) {
-  const [pending, start] = useTransition();
-  const [editing, setEditing] = useState(false);
-  const [name, setName] = useState(tag.name);
-  const [slug, setSlug] = useState(tag.slug);
-
-  if (editing) {
-    return (
-      <tr className="bg-muted/50">
-        <td className="px-4 py-2">
-          <Input aria-label="Нэр" value={name} onChange={(e) => setName(e.target.value)} maxLength={60} className="h-9" />
-        </td>
-        <td className="px-4 py-2">
-          <Input aria-label="Slug" value={slug} onChange={(e) => setSlug(e.target.value)} maxLength={80} className="h-9 font-mono" />
-        </td>
-        <td className="px-4 py-2">{tag.productCount}</td>
-        <td className="px-4 py-2">
-          <div className="flex justify-end gap-2">
-            <Button
-              size="sm"
-              disabled={pending || !name.trim()}
-              onClick={() =>
-                start(async () => {
-                  const r = await updateTag({ id: tag.id, name, slug });
-                  if ("error" in r) toast.error(r.error);
-                  else {
-                    toast.success("Хадгаллаа");
-                    setEditing(false);
-                  }
-                })
-              }
-            >
-              Хадгалах
-            </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={pending}
-              onClick={() => {
-                setName(tag.name);
-                setSlug(tag.slug);
-                setEditing(false);
-              }}
-            >
-              Болих
-            </Button>
-          </div>
-        </td>
-      </tr>
-    );
+  async function remove(tag: AdminTag) {
+    const ok = await confirm({
+      title: `«${tag.name}» шошгыг устгах уу?`,
+      description: tag.productCount ? `${tag.productCount} бараанаас хасагдана.` : "Ямар ч бараанд ашиглагдаагүй.",
+      confirmLabel: "Устгах",
+      destructive: true,
+    });
+    if (!ok) return;
+    startRemoving(async () => {
+      const r = await deleteTag(tag.id).catch(offline);
+      if ("error" in r) toast.error(r.error);
+      else toast.success("Шошго устлаа.");
+    });
   }
 
   return (
-    <tr className="hover:bg-muted/50">
-      <td className="px-4 py-3 font-semibold">{tag.name}</td>
-      <td className="px-4 py-3 font-mono text-muted-foreground">{tag.slug}</td>
-      <td className="px-4 py-3">{tag.productCount}</td>
-      <td className="px-4 py-3">
-        <div className="flex justify-end gap-2">
-          <Button size="sm" variant="outline" disabled={pending} onClick={() => setEditing(true)}>
-            Засах
-          </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            className="text-danger"
-            disabled={pending}
-            onClick={() => {
-              const warn = tag.productCount
-                ? `"${tag.name}" tag-ийг устгах уу? ${tag.productCount} бараанаас энэ tag хасагдана.`
-                : `"${tag.name}" tag-ийг устгах уу?`;
-              if (!confirm(warn)) return;
-              start(async () => {
-                const r = await deleteTag(tag.id);
-                if ("error" in r) toast.error(r.error);
-                else toast.success("Устгалаа");
-              });
-            }}
-          >
-            Устгах
-          </Button>
-        </div>
-      </td>
-    </tr>
+    <Card className="space-y-4 p-5 sm:p-6">
+      {confirmDialog}
+      <form
+        className="flex max-w-md gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!name.trim()) return;
+          setError("");
+          startAdding(async () => {
+            const r = await createTag({ name: name.trim(), slug: "" }).catch(offline);
+            if ("error" in r) return setError(r.error);
+            toast.success("Шошго нэмэгдлээ.");
+            setName("");
+          });
+        }}
+      >
+        <Input value={name} onChange={(e) => setName(e.target.value)} maxLength={60} aria-label="Шинэ шошгын нэр" aria-invalid={!!error} placeholder="Жишээ: Шинэ ирсэн, бэлэг…" />
+        <Button type="submit" className="h-11 md:h-10" loading={adding} disabled={!name.trim()}>
+          Нэмэх
+        </Button>
+      </form>
+      {error ? (
+        <p role="alert" className="rounded-md bg-danger/10 px-3 py-2 text-sm text-danger">
+          {error}
+        </p>
+      ) : null}
+
+      {tags.length > SEARCH_FROM ? (
+        <Input type="search" value={filter} onChange={(e) => setFilter(e.target.value)} aria-label="Шошго хайх" placeholder="Нэр, slug-аар хайх…" className="max-w-md" />
+      ) : null}
+
+      {shown.length === 0 ? (
+        <p className="text-sm text-muted-foreground">{tags.length ? "Тохирох шошго алга." : "Одоогоор шошго алга. Дээрх талбараас эхнийхээ нэмнэ үү."}</p>
+      ) : (
+        <ul className="flex flex-wrap gap-2">
+          {shown.map((t) => (
+            <li key={t.id} className="flex items-center rounded-full bg-secondary text-sm">
+              <button type="button" onClick={() => setEditing(t)} title={`${t.name}: засах`} className="flex min-h-9 items-center gap-2 rounded-l-full pl-3.5 pr-1.5 hover:underline">
+                {t.name}
+                <span className="text-xs tabular-nums text-muted-foreground">{t.productCount}</span>
+              </button>
+              <button
+                type="button"
+                disabled={removing}
+                onClick={() => void remove(t)}
+                aria-label={`${t.name}: устгах`}
+                className="flex size-9 items-center justify-center rounded-r-full text-muted-foreground transition-colors hover:text-danger disabled:opacity-50"
+              >
+                <Trash2 className="size-3.5" />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <Dialog open={!!editing} onOpenChange={(open) => !open && setEditing(null)}>
+        {editing ? <EditTag key={editing.id} tag={editing} onDone={() => setEditing(null)} /> : null}
+      </Dialog>
+    </Card>
   );
 }
 
-export function TagsTable({ tags }: { tags: AdminTagRow[] }) {
-  const [filter, setFilter] = useState("");
-  const q = filter.trim().toLowerCase();
-  const rows = q ? tags.filter((t) => t.name.toLowerCase().includes(q) || t.slug.includes(q)) : tags;
+function EditTag({ tag, onDone }: { tag: AdminTag; onDone: () => void }) {
+  const [pending, start] = useTransition();
+  const [name, setName] = useState(tag.name);
+  const [slug, setSlug] = useState(tag.slug);
+  const [errors, setErrors] = useState<{ name?: string; slug?: string }>({});
   return (
-    <div className="flex flex-col gap-4">
-      <Input placeholder="Нэр, slug-аар хайх" value={filter} onChange={(e) => setFilter(e.target.value)} className="max-w-sm" aria-label="Tag хайх" />
-      <div className="overflow-x-auto rounded border">
-        <table className="w-full text-sm">
-          <thead className="bg-muted text-left">
-            <tr>
-              <th className="whitespace-nowrap px-4 py-3 font-semibold">Нэр</th>
-              <th className="whitespace-nowrap px-4 py-3 font-semibold">Slug</th>
-              <th className="whitespace-nowrap px-4 py-3 font-semibold">Бараа</th>
-              <th className="px-4 py-3"><span className="sr-only">Үйлдэл</span></th>
-            </tr>
-          </thead>
-          <tbody className="divide-y">
-            {rows.map((t) => (
-              <TagRow key={`${t.id}:${t.name}:${t.slug}`} tag={t} />
-            ))}
-          </tbody>
-        </table>
-        {!rows.length ? <p className="p-6 text-center text-muted-foreground">Tag алга</p> : null}
-      </div>
-    </div>
+    <DialogContent
+      title="Шошго засах"
+      description={tag.productCount ? `${tag.productCount} бараанд ашиглагдаж байна.` : "Ямар ч бараанд ашиглагдаагүй."}
+      footer={
+        <>
+          <Button type="button" variant="secondary" disabled={pending} onClick={onDone}>
+            Болих
+          </Button>
+          <Button type="submit" form="tag-form" loading={pending} disabled={!name.trim()}>
+            Хадгалах
+          </Button>
+        </>
+      }
+    >
+      <form
+        id="tag-form"
+        className="space-y-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          setErrors({});
+          start(async () => {
+            const r = await updateTag({ id: tag.id, name, slug }).catch(offline);
+            if ("error" in r) {
+              setErrors({ [r.field ?? "name"]: r.error });
+              return focusInvalid("#tag-form");
+            }
+            toast.success("Шошго хадгалагдлаа.");
+            onDone();
+          });
+        }}
+      >
+        <Field label="Нэр" htmlFor="tag-name" error={errors.name}>
+          <Input id="tag-name" value={name} onChange={(e) => setName(e.target.value)} maxLength={60} required aria-invalid={!!errors.name} />
+        </Field>
+        <Field label="Slug" htmlFor="tag-slug" hint="Дэлгүүрийн хаягт харагдана. Хоосон бол нэрнээс нь үүснэ." error={errors.slug}>
+          <Input id="tag-slug" value={slug} onChange={(e) => setSlug(e.target.value)} maxLength={80} placeholder={slugify(name)} className="font-mono" aria-invalid={!!errors.slug} />
+        </Field>
+      </form>
+    </DialogContent>
   );
 }

@@ -1,122 +1,58 @@
 "use client";
 
-import { useEffect, useRef, useState, useTransition } from "react";
-import { Plus, X } from "lucide-react";
+import { useState, useTransition } from "react";
 import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { createTag, setProductTags } from "./actions";
+import { Button } from "@/features/admin/ui/button";
+import { Input } from "@/features/admin/ui/input";
+import { MultiCheck } from "@/features/admin/ui/multi-check";
+import { offline } from "@/features/admin/ui/offline";
+import { createTag } from "./actions";
 
-type Tag = { id: string; name: string };
+export type Tag = { id: string; name: string };
 
-export function TagsPicker({
-  productId,
-  allTags,
-  initialSelected,
-  onChange,
-}: {
-  productId?: string;
-  allTags: Tag[];
-  initialSelected: string[];
-  /** Embedded in the new-product form: no own save button, the selection is reported here instead. */
-  onChange?: (tagIds: string[]) => void;
-}) {
+/** The product's tags out of all there are. A name that is not there yet can be added on the spot. */
+export function TagsPicker({ allTags, selected, onChange }: { allTags: Tag[]; selected: string[]; onChange: (tagIds: string[]) => void }) {
   const [tags, setTags] = useState(allTags);
-  const [selected, setSelected] = useState(initialSelected);
-  const onChangeRef = useRef(onChange);
-  useEffect(() => {
-    onChangeRef.current = onChange;
-  });
-  useEffect(() => {
-    onChangeRef.current?.(selected);
-  }, [selected]);
-  const [query, setQuery] = useState("");
-  const [dirty, setDirty] = useState(false);
+  const [name, setName] = useState("");
   const [pending, start] = useTransition();
+  const toggle = (id: string) => onChange(selected.includes(id) ? selected.filter((x) => x !== id) : [...selected, id]);
 
-  const q = query.trim().toLowerCase();
-  const suggestions = tags.filter((t) => !selected.includes(t.id) && (!q || t.name.toLowerCase().includes(q))).slice(0, 12);
-  const exact = tags.some((t) => t.name.toLowerCase() === q);
-
-  const toggle = (id: string) => {
-    setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
-    setDirty(true);
-  };
-
-  function addNew() {
+  function add() {
+    const wanted = name.trim();
+    if (!wanted) return;
     start(async () => {
-      const r = await createTag(query);
+      const r = await createTag(wanted).catch(offline);
       if ("error" in r) {
         toast.error(r.error);
         return;
       }
-      setTags((ts) => (ts.some((t) => t.id === r.tag.id) ? ts : [...ts, r.tag]));
-      setSelected((s) => (s.includes(r.tag.id) ? s : [...s, r.tag.id]));
-      setDirty(true);
-      setQuery("");
-    });
-  }
-
-  function save() {
-    start(async () => {
-      if (!productId) return;
-      const r = await setProductTags(productId, selected);
-      if ("error" in r) toast.error(r.error);
-      else {
-        setDirty(false);
-        toast.success("Шошго хадгалагдлаа");
-      }
+      setTags((all) => (all.some((t) => t.id === r.tag.id) ? all : [...all, r.tag]));
+      if (!selected.includes(r.tag.id)) onChange([...selected, r.tag.id]);
+      setName("");
     });
   }
 
   return (
-    <section className="flex flex-col gap-3 rounded border p-5">
-      <h2 className="text-lg font-semibold">Шошго</h2>
-      <div className="flex flex-wrap gap-2">
-        {selected.length === 0 ? <span className="text-sm text-muted-foreground">Шошго сонгоогүй</span> : null}
-        {selected.map((id) => {
-          const t = tags.find((x) => x.id === id);
-          return (
-            <span key={id} className="inline-flex items-center gap-1 rounded-full bg-foreground py-1 pl-3 pr-1.5 text-sm text-background">
-              {t?.name ?? "?"}
-              <button type="button" aria-label={`${t?.name ?? ""} хасах`} className="rounded-full p-0.5 hover:bg-background/20" onClick={() => toggle(id)}>
-                <X className="size-3.5" aria-hidden />
-              </button>
-            </span>
-          );
-        })}
+    <div className="space-y-3">
+      <p className="text-sm font-medium leading-none">Шошго (олон сонголт)</p>
+      <MultiCheck label="Шошго" options={tags.map((t) => ({ value: t.id, label: t.name }))} selected={selected} onToggle={toggle} empty="Одоогоор шошго алга. Доор шинээр нэмнэ үү." />
+      <div className="flex max-w-md gap-2">
+        <Input
+          aria-label="Шинэ шошго"
+          placeholder="Шинэ шошго…"
+          maxLength={40}
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key !== "Enter") return;
+            e.preventDefault();
+            add();
+          }}
+        />
+        <Button type="button" variant="secondary" className="h-11 md:h-10" loading={pending} disabled={!name.trim()} onClick={add}>
+          Нэмэх
+        </Button>
       </div>
-      <Input
-        aria-label="Шошго хайх"
-        placeholder="Шошго хайх эсвэл шинээр бичих"
-        className="h-9 max-w-sm text-sm"
-        value={query}
-        onChange={(e) => setQuery(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key !== "Enter") return;
-          e.preventDefault();
-          if (suggestions[0] && (exact || !q)) toggle(suggestions[0].id);
-          else if (q && !exact) addNew();
-        }}
-      />
-      <div className="flex flex-wrap gap-2">
-        {suggestions.map((t) => (
-          <button key={t.id} type="button" className="rounded-full border border-border-strong px-3 py-1 text-sm hover:bg-muted" onClick={() => toggle(t.id)}>
-            {t.name}
-          </button>
-        ))}
-        {q && !exact ? (
-          <Button type="button" size="sm" variant="ghost" disabled={pending} onClick={addNew}>
-            <Plus aria-hidden /> “{query.trim()}” шинээр үүсгэх
-          </Button>
-        ) : null}
-      </div>
-      {onChange ? null : (
-        <div className="flex items-center gap-3">
-          <Button type="button" size="sm" disabled={pending || !dirty} onClick={save}>Шошго хадгалах</Button>
-          {dirty ? <span className="text-sm text-warning">Хадгалаагүй өөрчлөлт байна</span> : null}
-        </div>
-      )}
-    </section>
+    </div>
   );
 }

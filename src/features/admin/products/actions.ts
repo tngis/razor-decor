@@ -3,8 +3,8 @@
 import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
+import { stockErrorText } from "@/features/admin/catalog-ops/stock-error";
 import { requireRole } from "@/lib/auth";
-import { isImageAiConfigured } from "@/lib/ai/openai-images";
 import { sanitizeRichText } from "@/lib/sanitize";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
@@ -18,7 +18,7 @@ import {
   type OptionsVariantsInput,
   type ProductInput,
 } from "./schema";
-import { AI_CANDIDATE_BUCKET, AI_CANDIDATE_RE, AI_MAX_VARIANTS, aiCandidatePrefix, type AiProductContext } from "./ai/presets";
+import { AI_CANDIDATE_BUCKET, AI_CANDIDATE_RE, AI_MAX_VARIANTS, aiCandidatePrefix } from "./ai/presets";
 
 type Result<T = object> = ({ ok: true } & T) | { error: string };
 
@@ -38,7 +38,7 @@ function revalidateCatalog(productId?: string) {
 
 function dbError(error: { code?: string; message: string }, fallback = "Хадгалахад алдаа гарлаа") {
   if (error.code === "23505") {
-    if (error.message.includes("sku")) return "SKU өөр бараанд ашиглагдсан байна";
+    if (error.message.includes("sku")) return "Ийм SKU аль хэдийн байна";
     if (error.message.includes("slug")) return "Ийм slug-тай бараа байна";
     return "Давхардсан утга байна";
   }
@@ -51,18 +51,29 @@ function dbError(error: { code?: string; message: string }, fallback = "Хадг
 // Product
 // ---------------------------------------------------------------------------
 
-export async function saveProduct(input: ProductInput): Promise<Result<{ id: string }>> {
-  await requireRole([...STAFF]);
-  const parsed = productSchema.safeParse(input);
-  if (!parsed.success) return { error: firstIssue(parsed.error) };
-  const r = await writeProduct(parsed.data);
-  if ("error" in r) return r;
-  revalidateCatalog(r.id);
-  return r;
+const productRow = (p: ProductInput) => ({
+  name: p.name,
+  slug: p.slug,
+  category_id: p.categoryId,
+  kind: p.kind,
+  short_description: p.shortDescription || null,
+  description_html: sanitizeRichText(p.descriptionHtml ?? "") || null,
+  specs: p.specs,
+  customization: p.kind === "plate" ? p.customization : null,
+  bundle_note: p.bundleNote || null,
+  lead_time_days: p.leadTimeDays,
+  is_returnable: p.isReturnable,
+  is_active: p.isActive,
+  is_featured: p.isFeatured,
+});
+
+/** The columns the form changed. The others may have been changed by somebody else since it was opened, so they are not written back. */
+function changedColumns<T extends object>(now: T, opened: T): Partial<T> {
+  return Object.fromEntries(Object.entries(now).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(opened[k as keyof T]))) as Partial<T>;
 }
 
-/** Inserts or updates the product row. `newId` inserts with a caller-chosen id (draft uploads already live under it). */
-async function writeProduct(p: z.output<typeof productSchema>, newId?: string): Promise<Result<{ id: string }>> {
+/** Inserts the product with the id its pictures were uploaded under, or updates the one that was `opened`. */
+async function writeProduct(p: z.output<typeof productSchema>, on: { newId: string } | { opened: ProductInput }): Promise<Result<{ id: string }>> {
   const supabase = await createClient();
 
   let dup = supabase.from("products").select("id").eq("slug", p.slug);
@@ -70,32 +81,14 @@ async function writeProduct(p: z.output<typeof productSchema>, newId?: string): 
   const { data: clash } = await dup.maybeSingle();
   if (clash) return { error: "Ийм slug-тай бараа байна" };
 
-  const html = sanitizeRichText(p.descriptionHtml);
-  const row: Record<string, unknown> = {
-    ...(newId && !p.id ? { id: newId } : {}),
-    name: p.name,
-    slug: p.slug,
-    category_id: p.categoryId,
-    kind: p.kind,
-    short_description: p.shortDescription ?? null,
-    description_html: html || null,
-    specs: p.specs,
-    customization: p.kind === "plate" ? p.customization : null,
-    bundle_note: p.bundleNote ?? null,
-    lead_time_days: p.leadTimeDays,
-    is_returnable: p.isReturnable,
-    is_active: p.isActive,
-    is_featured: p.isFeatured,
-  };
-
-  const { data, error } = p.id
-    ? await supabase.from("products").update(row).eq("id", p.id).select("id").single()
-    : await supabase
-        .from("products")
-        .insert(row)
-        .select("id")
-        .single();
-  if (error || !data) return { error: error ? dbError(error) : "Бараа олдсонгүй" };
+  const row = productRow(p);
+  const changes = "opened" in on ? changedColumns(row, productRow(on.opened)) : null;
+  if (p.id && changes && !Object.keys(changes).length) return { ok: true, id: p.id };
+  const { data, error } =
+    "opened" in on
+      ? await supabase.from("products").update(changes!).eq("id", p.id!).select("id").maybeSingle()
+      : await supabase.from("products").insert({ id: on.newId, ...row }).select("id").maybeSingle();
+  if (error || !data) return { error: error ? dbError(error) : "Бараа олдсонгүй. Устгагдсан байж магадгүй." };
   return { ok: true, id: data.id };
 }
 
@@ -156,7 +149,7 @@ export async function updateVariantPrices(input: z.input<typeof variantPricesSch
   );
   const failed = results.find((r) => r.error);
   if (failed?.error) return { error: dbError(failed.error) };
-  if (results.some((r) => !r.data?.length)) return { error: "Зарим variant олдсонгүй. Хуудсыг шинэчилнэ үү." };
+  if (results.some((r) => !r.data?.length)) return { error: "Зарим хувилбар олдсонгүй. Хуудсыг шинэчилнэ үү." };
   revalidateCatalog(productId);
   return { ok: true };
 }
@@ -181,56 +174,90 @@ export async function deleteProduct(id: string): Promise<Result> {
 // Options & variants
 // ---------------------------------------------------------------------------
 
-export async function saveOptionsAndVariants(input: OptionsVariantsInput): Promise<Result<{ archived: number }>> {
-  await requireRole([...STAFF]);
-  const parsed = optionsVariantsSchema.safeParse(input);
-  if (!parsed.success) return { error: firstIssue(parsed.error) };
-  const r = await writeOptionsAndVariants(parsed.data);
-  if ("error" in r) return r;
-  revalidateCatalog(parsed.data.productId);
-  return r;
-}
+type OpenedCatalog = Pick<OptionsVariantsInput, "options" | "variants">;
+type SaveFailed = { error: string; stockChanged?: boolean };
 
-async function writeOptionsAndVariants({
-  productId,
-  options,
-  variants,
-}: z.output<typeof optionsVariantsSchema>): Promise<Result<{ archived: number }>> {
+const optionRow = (o: OpenedCatalog["options"][number]) => ({
+  name: o.name,
+  type: o.type,
+  help_text: o.helpText || null,
+  values: o.values.map((v) => ({ value: v.value, swatch: v.swatch || null })),
+});
+
+/** `reserved` belongs to the checkout RPCs and the stock of an existing variant to admin_adjust_stock(). */
+const variantRow = (v: OpenedCatalog["variants"][number]) => ({
+  sku: v.sku,
+  options: v.options,
+  price: v.price,
+  compare_at_price: v.compareAtPrice,
+  image_url: v.imageUrl,
+  is_active: v.isActive,
+});
+
+/** `opened`: as the form was opened with it, nothing for a new product. */
+async function writeOptionsAndVariants(
+  { productId, options, variants }: z.output<typeof optionsVariantsSchema>,
+  opened: OpenedCatalog = { options: [], variants: [] },
+): Promise<{ ok: true; archived: number } | SaveFailed> {
   const supabase = await createClient();
   const db = createAdminClient();
 
   const { data: existing, error: exErr } = await supabase
     .from("product_variants")
-    .select("id, sku, reserved")
+    .select("id, sku, stock")
     .eq("product_id", productId);
   if (exErr) return { error: dbError(exErr) };
-  const byId = new Map((existing ?? []).map((v) => [v.id as string, v as { id: string; sku: string; reserved: number }]));
+  const byId = new Map((existing ?? []).map((v) => [v.id as string, v as { id: string; sku: string; stock: number }]));
+  const openedIds = new Set(opened.variants.map((v) => v.id));
+  const newOptions = JSON.stringify(options.map(optionRow)) !== JSON.stringify(opened.options.map(optionRow));
 
-  for (const v of variants) {
-    if (v.id && !byId.has(v.id)) return { error: "Variant олдсонгүй. Хуудсаа дахин ачаална уу." };
-    const reserved = v.id ? byId.get(v.id)!.reserved : 0;
-    if (v.stock < reserved) return { error: `${v.sku}: нөөц ${reserved} ширхэг захиалагдсанаас бага байж болохгүй` };
+  if (variants.some((v) => v.id && !byId.has(v.id))) return { error: "Хувилбар олдсонгүй. Хуудсаа дахин ачаална уу." };
+  // Added elsewhere since the form was opened: it must not be left with options that are gone, nor be added a second time.
+  const stranger = [...byId.values()].find((v) => !openedIds.has(v.id) && (newOptions || variants.some((x) => !x.id && x.sku === v.sku)));
+  if (stranger) return { error: `Энэ хооронд «${stranger.sku}» хувилбар нэмэгдсэн байна. Хуудсаа дахин ачаална уу.` };
+  const newSkus = variants.filter((v) => !v.id || byId.get(v.id)!.sku !== v.sku).map((v) => v.sku);
+  if (newSkus.length) {
+    const { data: taken } = await supabase.from("product_variants").select("sku").neq("product_id", productId).in("sku", newSkus).limit(3);
+    if (taken?.length) return { error: `${taken.map((t) => t.sku).join(", ")}: SKU өөр бараанд ашиглагдсан байна` };
+  }
+
+  // First, because it is what may fail: a sale since the number was typed must not be overwritten.
+  const stockOf = (v: { id?: string }) => byId.get(v.id!)!.stock;
+  const recounted = variants.filter((v) => v.id && v.stock !== null && v.stock !== stockOf(v));
+  const moved = recounted.filter((v) => v.expectedStock !== undefined && v.expectedStock !== stockOf(v));
+  if (moved.length) {
+    return { error: `Үлдэгдэл энэ хооронд өөрчлөгдсөн: ${moved.map((v) => `${v.sku} одоо ${stockOf(v)}`).join(", ")}. Тоогоо шалгаад дахин хадгална уу.`, stockChanged: true };
+  }
+  for (const v of recounted) {
+    const { error } = await supabase.rpc("admin_adjust_stock", {
+      p_variant_id: v.id,
+      p_mode: "set",
+      p_value: v.stock,
+      p_note: "Барааны хуудаснаас засав",
+      p_expected_stock: stockOf(v),
+    });
+    if (error) return { error: `${v.sku}: ${stockErrorText(error.message)}`, stockChanged: error.message.startsWith("STOCK_CHANGED") };
   }
 
   // Option axes: replace wholesale (variants keep their {name: value} map in jsonb).
-  const { error: delOptErr } = await supabase.from("product_options").delete().eq("product_id", productId);
-  if (delOptErr) return { error: dbError(delOptErr) };
-  for (const [i, o] of options.entries()) {
-    const { data: opt, error } = await supabase
-      .from("product_options")
-      .insert({ product_id: productId, name: o.name, type: o.type, position: i, help_text: o.helpText ?? null })
-      .select("id")
-      .single();
-    if (error || !opt) return { error: error ? dbError(error) : "Сонголт хадгалагдсангүй" };
-    const { error: valErr } = await supabase
-      .from("product_option_values")
-      .insert(o.values.map((v, j) => ({ option_id: opt.id, value: v.value, swatch: v.swatch ?? null, position: j })));
-    if (valErr) return { error: dbError(valErr) };
+  if (newOptions) {
+    const { error: delOptErr } = await supabase.from("product_options").delete().eq("product_id", productId);
+    if (delOptErr) return { error: dbError(delOptErr) };
+    for (const [i, { values, ...o }] of options.map(optionRow).entries()) {
+      const { data: opt, error } = await supabase
+        .from("product_options")
+        .insert({ product_id: productId, position: i, ...o })
+        .select("id")
+        .single();
+      if (error || !opt) return { error: error ? dbError(error) : "Сонголт хадгалагдсангүй" };
+      const { error: valErr } = await supabase.from("product_option_values").insert(values.map((v, j) => ({ option_id: opt.id, position: j, ...v })));
+      if (valErr) return { error: dbError(valErr) };
+    }
   }
 
-  // Removed variants: delete unless orders/reservations point at them, then archive instead.
-  const keep = new Set(variants.map((v) => v.id).filter(Boolean));
-  const removed = [...byId.keys()].filter((id) => !keep.has(id));
+  // Variants removed in the form: delete unless orders/reservations point at them, then archive instead.
+  const keep = new Set(variants.map((v) => v.id));
+  const removed = [...byId.keys()].filter((id) => openedIds.has(id) && !keep.has(id));
   let archived = 0;
   if (removed.length) {
     const [{ data: used }, { data: held }] = await Promise.all([
@@ -252,20 +279,18 @@ async function writeOptionsAndVariants({
   }
 
   for (const v of variants) {
-    // `reserved` is owned by the checkout/reservation RPCs and is never written here.
-    const row = {
-      sku: v.sku,
-      options: v.options,
-      price: v.price,
-      compare_at_price: v.compareAtPrice,
-      stock: v.stock,
-      image_url: v.imageUrl,
-      is_active: v.isActive,
-    };
-    const { error } = v.id
-      ? await supabase.from("product_variants").update(row).eq("id", v.id).eq("product_id", productId)
-      : await supabase.from("product_variants").insert({ ...row, product_id: productId });
+    if (!v.id) continue;
+    const before = opened.variants.find((o) => o.id === v.id);
+    const changes = before ? changedColumns(variantRow(v), variantRow(before)) : variantRow(v);
+    if (!Object.keys(changes).length) continue;
+    const { error } = await supabase.from("product_variants").update(changes).eq("id", v.id).eq("product_id", productId);
     if (error) return { error: `${v.sku}: ${dbError(error)}` };
+  }
+  // All or none, and last: saving again after an error cannot add them twice.
+  const added = variants.filter((v) => !v.id).map((v) => ({ ...variantRow(v), stock: v.stock ?? 0, product_id: productId }));
+  if (added.length) {
+    const { error } = await supabase.from("product_variants").insert(added);
+    if (error) return { error: dbError(error) };
   }
 
   return { ok: true, archived };
@@ -372,27 +397,6 @@ export async function deleteProductImage(productId: string, imageId: string): Pr
 // AI images (generation itself runs in /api/admin/ai/product-images)
 // ---------------------------------------------------------------------------
 
-/** Whether the AI panel can be used, plus the product facts its default prompts are built from. */
-export async function getAiImageStatus(productId: string): Promise<Result<{ configured: boolean; context: AiProductContext }>> {
-  await requireRole([...STAFF]);
-  if (!idSchema.safeParse(productId).success) return { error: "Буруу бараа" };
-  const supabase = await createClient();
-  const { data } = await supabase
-    .from("products")
-    .select("name, short_description, category:categories(name)")
-    .eq("id", productId)
-    .maybeSingle();
-  // New-product form: no row yet, the panel builds prompts from the live form values instead.
-  if (!data) return { ok: true, configured: isImageAiConfigured(), context: { name: "", category: null, shortDescription: null } };
-  const cat = data.category as { name: string } | { name: string }[] | null;
-  const category = Array.isArray(cat) ? (cat[0]?.name ?? null) : (cat?.name ?? null);
-  return {
-    ok: true,
-    configured: isImageAiConfigured(),
-    context: { name: data.name, category, shortDescription: data.short_description },
-  };
-}
-
 const aiPathsSchema = z.object({
   productId: z.guid(),
   paths: z.array(z.string().regex(AI_CANDIDATE_RE, "Буруу зураг")).min(1).max(AI_MAX_VARIANTS * 4),
@@ -455,16 +459,6 @@ export async function discardAiImages(input: { productId: string; paths: string[
 // Tags
 // ---------------------------------------------------------------------------
 
-export async function setProductTags(productId: string, tagIds: string[]): Promise<Result> {
-  await requireRole([...STAFF]);
-  const parsed = z.object({ productId: z.guid(), tagIds: z.array(z.guid()).max(50) }).safeParse({ productId, tagIds });
-  if (!parsed.success) return { error: firstIssue(parsed.error) };
-  const r = await writeTags(productId, parsed.data.tagIds);
-  if ("error" in r) return r;
-  revalidateCatalog(productId);
-  return { ok: true };
-}
-
 async function writeTags(productId: string, tagIds: string[]): Promise<Result> {
   const supabase = await createClient();
   const { error: delErr } = await supabase.from("product_tags").delete().eq("product_id", productId);
@@ -479,7 +473,7 @@ async function writeTags(productId: string, tagIds: string[]): Promise<Result> {
 
 export async function createTag(name: string): Promise<Result<{ tag: { id: string; name: string; slug: string } }>> {
   await requireRole([...STAFF]);
-  const parsed = z.string().trim().min(1, "Шошгоны нэр хоосон").max(40).safeParse(name);
+  const parsed = z.string().trim().min(1, "Шошгоны нэр хоосон").max(40, "Шошгоны нэр 40 тэмдэгтээс ихгүй байна").safeParse(name);
   if (!parsed.success) return { error: firstIssue(parsed.error) };
   const slug = slugify(parsed.data) || `tag-${randomUUID().slice(0, 8)}`;
   const supabase = await createClient();
@@ -492,8 +486,41 @@ export async function createTag(name: string): Promise<Result<{ tag: { id: strin
 }
 
 // ---------------------------------------------------------------------------
-// New product in one go (images, options/variants and tags saved together)
+// The product form: everything in it is saved together (pictures of an existing
+// product excepted, those are saved as they change)
 // ---------------------------------------------------------------------------
+
+const tagIdsSchema = z.array(z.guid("Шошго олдсонгүй")).max(50, "Шошго 50-иас ихгүй байна");
+
+export type SaveProductFullInput = {
+  productId: string;
+  /** Each is left out when nothing in it changed. */
+  product?: ProductInput;
+  catalog?: OpenedCatalog;
+  tagIds?: string[];
+  /** What the form was opened with. Only what differs from it is written. */
+  opened: { product: ProductInput; catalog: OpenedCatalog };
+};
+
+/** Saves the edit form. All of it is checked before the first write, and saving again after an error is harmless. */
+export async function saveProductFull(input: SaveProductFullInput): Promise<{ ok: true; archived: number } | SaveFailed> {
+  await requireRole([...STAFF]);
+  const { productId: id, opened } = input;
+  if (!idSchema.safeParse(id).success) return { error: "Буруу бараа" };
+  const product = input.product ? productSchema.safeParse({ ...input.product, id }) : null;
+  if (product && !product.success) return { error: firstIssue(product.error) };
+  const catalog = input.catalog ? optionsVariantsSchema.safeParse({ productId: id, ...input.catalog }) : null;
+  if (catalog && !catalog.success) return { error: firstIssue(catalog.error) };
+  const tagIds = tagIdsSchema.optional().safeParse(input.tagIds);
+  if (!tagIds.success) return { error: firstIssue(tagIds.error) };
+
+  const saved = product ? await writeProduct(product.data, { opened: opened.product }) : null;
+  if (saved && "error" in saved) return saved;
+  const tagged = tagIds.data ? await writeTags(id, tagIds.data) : null;
+  const variants = tagged && "error" in tagged ? tagged : catalog ? await writeOptionsAndVariants(catalog.data, opened.catalog) : { ok: true as const, archived: 0 };
+  revalidateCatalog(id);
+  return variants;
+}
 
 const draftPathOk = (draftId: string, path: string) =>
   path.startsWith(`products/${draftId}/`) && !path.includes("..") && /^[\w./-]+$/.test(path);
@@ -515,9 +542,9 @@ const createFullSchema = z.object({
   options: z.unknown(),
   variants: z.unknown(),
   images: z
-    .array(z.object({ path: z.string().min(1).max(300), alt: z.string().max(200).nullable(), colorValue: z.string().max(60).nullable() }))
-    .max(60),
-  tagIds: z.array(z.guid()).max(50),
+    .array(z.object({ path: z.string().min(1).max(300), alt: z.string().max(200, "Зургийн тайлбар 200 тэмдэгтээс ихгүй байна").nullable(), colorValue: z.string().max(60).nullable() }))
+    .max(60, "Зураг 60-аас ихгүй байна"),
+  tagIds: tagIdsSchema,
 });
 
 export type CreateProductFullInput = {
@@ -545,10 +572,10 @@ export async function createProductFull(input: CreateProductFullInput): Promise<
   if (ov.data.variants.some((v) => v.id)) return { error: "Буруу хүсэлт" };
   if (images.some((img) => !draftPathOk(draftId, img.path))) return { error: "Буруу зураг" };
   if (product.isActive && !ov.data.variants.some((v) => v.isActive)) {
-    return { error: "Идэвхтэй бараанд дор хаяж нэг идэвхтэй variant (үнэ, нөөц) хэрэгтэй" };
+    return { error: "Идэвхтэй бараанд дор хаяж нэг «Зарна» тэмдэгтэй хувилбар хэрэгтэй" };
   }
 
-  const created = await writeProduct(product, draftId);
+  const created = await writeProduct(product, { newId: draftId });
   if ("error" in created) return created;
 
   const supabase = await createClient();

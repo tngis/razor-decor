@@ -1,38 +1,46 @@
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { cache } from "react";
 import { z } from "zod";
-import { HeroForm } from "@/features/admin/content/hero-form";
+import { HeroEditor } from "@/features/admin/content/hero-editor";
+import { getHeroLinks } from "@/features/admin/content/hero-links";
 import { toUbInput, type HeroSlideRow } from "@/features/admin/content/schemas";
-import { getCategories } from "@/features/catalog/queries";
 import { requireRole } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 
-export const metadata = { title: "Слайд засах · Hero" };
+const getSlide = cache(async (id: string) => {
+  await requireRole(["operator", "super_admin"]);
+  if (!z.guid().safeParse(id).success) return null;
+  const supabase = await createClient();
+  const { data, error } = await supabase.from("hero_slides").select("*").eq("id", id).maybeSingle();
+  if (error) throw error;
+  return data as HeroSlideRow | null;
+});
+
+export async function generateMetadata({ params }: PageProps<"/admin/hero/[id]">): Promise<Metadata> {
+  const s = await getSlide((await params).id);
+  return { title: s ? `${s.title} · Нүүрний баннер` : "Баннер олдсонгүй" };
+}
 
 export default async function EditHeroSlidePage({ params }: PageProps<"/admin/hero/[id]">) {
-  await requireRole(["operator", "super_admin"]);
-  const { id } = await params;
-  if (!z.guid().safeParse(id).success) notFound();
-  const supabase = await createClient();
-  const [{ data }, categories] = await Promise.all([supabase.from("hero_slides").select("*").eq("id", id).maybeSingle(), getCategories()]);
-  if (!data) notFound();
-  const s = data as HeroSlideRow;
+  const [s, links] = await Promise.all([getSlide((await params).id), getHeroLinks()]);
+  if (!s) notFound();
   return (
-    <div className="flex max-w-6xl flex-col gap-6">
-      <h1 className="text-3xl font-bold">Слайд засах</h1>
-      <HeroForm
-        categories={categories}
-        initial={{
-          id: s.id,
-          title: s.title,
-          subtitle: s.subtitle ?? "",
-          imageUrl: s.image_url ?? "",
-          ctaLabel: s.cta_label ?? "",
-          ctaHref: s.cta_href ?? "",
-          isActive: s.is_active,
-          startsAt: toUbInput(s.starts_at),
-          endsAt: toUbInput(s.ends_at),
-        }}
-      />
-    </div>
+    <HeroEditor
+      links={links}
+      // eslint-disable-next-line react-hooks/purity -- the time of this request
+      serverNow={Date.now()}
+      initial={{
+        id: s.id,
+        title: s.title,
+        subtitle: s.subtitle ?? "",
+        imageUrl: s.image_url ?? "",
+        ctaLabel: s.cta_label ?? "",
+        ctaHref: s.cta_href ?? "",
+        isActive: s.is_active,
+        startsAt: toUbInput(s.starts_at),
+        endsAt: toUbInput(s.ends_at),
+      }}
+    />
   );
 }

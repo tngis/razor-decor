@@ -42,7 +42,10 @@ export default async function ProductPage({ params }: PageProps<"/products/[slug
           id: "desc",
           title: "Тайлбар",
           content: product.descriptionHtml ? (
-            <div className="space-y-3" dangerouslySetInnerHTML={{ __html: sanitizeRichText(product.descriptionHtml) }} />
+            <div
+              className="space-y-3 [&_a]:underline [&_a]:underline-offset-4 [&_blockquote]:border-l-2 [&_blockquote]:border-border-strong [&_blockquote]:pl-4 [&_h2]:text-xl [&_h2]:font-semibold [&_h3]:text-lg [&_h3]:font-semibold [&_img]:rounded [&_ol]:list-decimal [&_ol]:pl-5 [&_p:empty]:min-h-[1lh] [&_ul]:list-disc [&_ul]:pl-5"
+              dangerouslySetInnerHTML={{ __html: sanitizeRichText(product.descriptionHtml) }}
+            />
           ) : (
             <p>{product.shortDescription}</p>
           ),

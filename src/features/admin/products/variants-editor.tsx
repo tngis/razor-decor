@@ -1,392 +1,469 @@
 "use client";
 
-import { useEffect, useRef, useState, useTransition } from "react";
-import { Plus, Trash2, Wand2, X } from "lucide-react";
+import { Pencil, Plus, Trash2, Wand2, X } from "lucide-react";
+import { useState } from "react";
 import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
-import { Input, Select } from "@/components/ui/input";
-import { Badge } from "@/components/ui/misc";
+import { Button } from "@/features/admin/ui/button";
+import { FormCard } from "@/features/admin/ui/card";
+import { Checkbox } from "@/features/admin/ui/checkbox";
+import { useConfirm } from "@/features/admin/ui/confirm";
+import { Dialog, DialogContent } from "@/features/admin/ui/dialog";
+import { Field, FieldError, Input } from "@/features/admin/ui/input";
+import { Select } from "@/features/admin/ui/select";
 import { formatMNT } from "@/lib/format";
-import { saveOptionsAndVariants } from "./actions";
-import { OPTION_TYPE_LABEL, OPTION_TYPES, slugify } from "./schema";
+import { cn } from "@/lib/utils";
+import { ProductThumb } from "./product-thumb";
+import { OPTION_TYPE_LABEL, OPTION_TYPES } from "./schema";
+import type { RowVariant } from "./stock";
+import { NEW_VARIANT, autoSku, comboKey, comboLabel, fromCombinations, renameOption, renameValue, variantProblem, type Catalog, type EditorOption, type EditorVariant } from "./variants";
 
-type OptionType = (typeof OPTION_TYPES)[number];
+const TYPE_OPTIONS = OPTION_TYPES.map((t) => ({ value: t, label: OPTION_TYPE_LABEL[t] }));
 
-export type EditorOption = {
-  name: string;
-  type: OptionType;
-  helpText: string;
-  values: { value: string; swatch: string }[];
+/** Digits only: a price or a stock is a whole number, or nothing yet. */
+const whole = (s: string) => Math.max(0, Math.round(Number(s) || 0));
+
+type Props = Catalog & {
+  slug: string;
+  /** The variants the page was opened with. */
+  opened: EditorVariant[];
+  onChange: (next: Catalog) => void;
+  images: { url: string; alt: string }[];
+  /** The variants as they are in the database: their stock and what orders hold. */
+  live: RowVariant[];
+  /** After the first try to save. */
+  showErrors: boolean;
 };
 
-export type EditorVariant = {
-  id?: string;
-  sku: string;
-  options: Record<string, string>;
-  price: number;
-  compareAtPrice: number | null;
-  stock: number;
-  /** Read-only: held by unpaid orders. */
-  reserved: number;
-  imageUrl: string | null;
-  isActive: boolean;
-};
+export function VariantsEditor({ slug, options, variants, opened, onChange, images, live, showErrors }: Props) {
+  const [confirm, confirmDialog] = useConfirm();
+  const [editing, setEditing] = useState<number | null>(null);
+  const setOptions = (next: EditorOption[]) => onChange({ options: next, variants });
+  const setVariants = (next: EditorVariant[]) => onChange({ options, variants: next });
+  const patchOption = (i: number, patch: Partial<EditorOption>) => setOptions(options.map((o, j) => (j === i ? { ...o, ...patch } : o)));
+  const patchVariant = (i: number, patch: Partial<EditorVariant>) => setVariants(variants.map((v, j) => (j === i ? { ...v, ...patch } : v)));
 
-const comboKey = (o: Record<string, string>) => JSON.stringify(Object.entries(o).sort(([a], [b]) => a.localeCompare(b)));
-
-function cartesian(options: EditorOption[]): Record<string, string>[] {
-  return options.reduce<Record<string, string>[]>(
-    (acc, o) => acc.flatMap((combo) => o.values.filter((v) => v.value.trim()).map((v) => ({ ...combo, [o.name]: v.value }))),
-    [{}],
-  );
-}
-
-function makeSku(base: string, combo: Record<string, string>) {
-  const parts = [base, ...Object.values(combo).map((v) => slugify(v))].filter(Boolean);
-  return parts.join("-").toUpperCase().slice(0, 64);
-}
-
-const num = (s: string) => (s === "" ? 0 : Math.max(0, Math.round(Number(s) || 0)));
-
-export function VariantsEditor({
-  productId,
-  productSlug,
-  initialOptions,
-  initialVariants,
-  images,
-  onChange,
-}: {
-  productId: string;
-  productSlug: string;
-  initialOptions: EditorOption[];
-  initialVariants: EditorVariant[];
-  images: { url: string; alt: string | null }[];
-  /** Embedded in the new-product form: no own save button, every change is reported here instead. */
-  onChange?: (options: EditorOption[], variants: EditorVariant[]) => void;
-}) {
-  const [pending, start] = useTransition();
-  const [options, setOptions] = useState(initialOptions);
-  const [variants, setVariants] = useState(initialVariants);
-  const [dirty, setDirty] = useState(false);
-  const onChangeRef = useRef(onChange);
-  useEffect(() => {
-    onChangeRef.current = onChange;
-  });
-  useEffect(() => {
-    onChangeRef.current?.(options, variants);
-  }, [options, variants]);
-  const skuBase = productSlug.slice(0, 24);
-
-  const updOptions = (next: EditorOption[]) => {
-    setOptions(next);
-    setDirty(true);
-  };
-  const updVariants = (next: EditorVariant[]) => {
-    setVariants(next);
-    setDirty(true);
-  };
-  const patchVariant = (i: number, patch: Partial<EditorVariant>) => updVariants(variants.map((v, j) => (j === i ? { ...v, ...patch } : v)));
-
-  function renameOption(i: number, name: string) {
-    const old = options[i].name;
-    updOptions(options.map((o, j) => (j === i ? { ...o, name } : o)));
-    setVariants((vs) =>
-      vs.map((v) => {
-        if (!(old in v.options)) return v;
-        const { [old]: val, ...rest } = v.options;
-        return { ...v, options: { ...rest, [name]: val } };
-      }),
-    );
-  }
-
-  function renameValue(i: number, j: number, value: string) {
-    const o = options[i];
-    const old = o.values[j].value;
-    updOptions(options.map((x, k) => (k === i ? { ...x, values: x.values.map((y, l) => (l === j ? { ...y, value } : y)) } : x)));
-    setVariants((vs) => vs.map((v) => (v.options[o.name] === old ? { ...v, options: { ...v.options, [o.name]: value } } : v)));
+  /** Two of the same name could not be told apart afterwards. */
+  function isTaken(names: string[], i: number, name: string) {
+    const taken = !!name && names.some((x, j) => j !== i && x.toLowerCase() === name.toLowerCase());
+    if (taken) toast.error(`«${name}» аль хэдийн байна.`);
+    return taken;
   }
 
   function removeOption(i: number) {
-    const name = options[i].name;
-    updOptions(options.filter((_, j) => j !== i));
-    setVariants((vs) =>
-      vs.map((v) => {
-        const { [name]: _drop, ...rest } = v.options;
-        void _drop;
-        return { ...v, options: rest };
-      }),
-    );
-  }
-
-  function generate() {
-    const combos = cartesian(options);
-    const existing = new Map(variants.map((v) => [comboKey(v.options), v]));
-    const fallbackPrice = variants[0]?.price ?? 0;
-    const next = combos.map(
-      (c) =>
-        existing.get(comboKey(c)) ?? {
-          sku: makeSku(skuBase, c),
-          options: c,
-          price: fallbackPrice,
-          compareAtPrice: null,
-          stock: 0,
-          reserved: 0,
-          imageUrl: null,
-          isActive: true,
-        },
-    );
-    const dropped = variants.filter((v) => !combos.some((c) => comboKey(c) === comboKey(v.options))).length;
-    if (dropped && !confirm(`${dropped} variant хослолд таарахгүй тул хасагдана. Үргэлжлүүлэх үү?`)) return;
-    updVariants(next);
-    toast.message(`${next.length} variant. Үнэ, нөөцөө шалгаад хадгална уу.`);
-  }
-
-  function addVariant() {
-    const combo = Object.fromEntries(options.map((o) => [o.name, o.values[0]?.value ?? ""]));
-    updVariants([
-      ...variants,
-      { sku: makeSku(skuBase, combo) + (variants.length ? `-${variants.length + 1}` : ""), options: combo, price: variants[0]?.price ?? 0, compareAtPrice: null, stock: 0, reserved: 0, imageUrl: null, isActive: true },
-    ]);
-  }
-
-  function save() {
-    start(async () => {
-      const r = await saveOptionsAndVariants({
-        productId,
-        options: options.map((o) => ({
-          name: o.name,
-          type: o.type,
-          helpText: o.helpText,
-          values: o.values.filter((v) => v.value.trim()).map((v) => ({ value: v.value, swatch: v.swatch })),
-        })),
-        variants: variants.map((v) => ({
-          id: v.id,
-          sku: v.sku,
-          options: v.options,
-          price: v.price,
-          compareAtPrice: v.compareAtPrice,
-          stock: v.stock,
-          imageUrl: v.imageUrl,
-          isActive: v.isActive,
-        })),
-      });
-      if ("error" in r) {
-        toast.error(r.error);
-        return;
-      }
-      setDirty(false);
-      toast.success(r.archived ? `Хадгаллаа. ${r.archived} variant захиалгад орсон тул устгалгүй нуулаа.` : "Хадгаллаа");
+    const { name } = options[i];
+    onChange({
+      options: options.filter((_, j) => j !== i),
+      variants: variants.map((v) => ({ ...v, options: Object.fromEntries(Object.entries(v.options).filter(([k]) => k !== name)) })),
     });
   }
 
+  async function generate() {
+    const { next, dropped } = fromCombinations({ options, variants }, opened);
+    // An empty row nobody has filled in is no loss.
+    if (dropped.some((v) => v.id || v.sku || v.price || v.stock)) {
+      const ok = await confirm({
+        title: `${dropped.length} хувилбар хасагдана`,
+        description: "Сонголтын хослолд таарахгүй байна. Хадгалтал юу ч устахгүй, захиалгад орсон нь устахгүй нуугдана.",
+        confirmLabel: "Үргэлжлүүлэх",
+      });
+      if (!ok) return;
+    }
+    setVariants(next);
+    toast.message(`${next.length} хувилбар боллоо. Үнэ, үлдэгдлээ шалгаад хадгална уу.`);
+  }
+
+  function addVariant() {
+    setVariants([...variants, { ...NEW_VARIANT, options: Object.fromEntries(options.map((o) => [o.name, o.values[0]?.value ?? ""])), price: variants[0]?.price ?? 0 }]);
+    if (options.length) setEditing(variants.length);
+  }
+
+  async function removeVariant(i: number) {
+    const held = live.find((l) => l.id === variants[i].id)?.reserved ?? 0;
+    if (held) {
+      const ok = await confirm({
+        title: "Энэ хувилбарыг хасах уу?",
+        description: `${held} ширхэг нь төлбөр хүлээж буй захиалгад түгжигдсэн тул устахгүй, зөвхөн нуугдана.`,
+        confirmLabel: "Хасах",
+        destructive: true,
+      });
+      if (!ok) return;
+    }
+    setVariants(variants.filter((_, j) => j !== i));
+  }
+
+  const active = variants.filter((v) => v.isActive);
+  const lowest = Math.min(...active.map((v) => v.price));
+
   return (
-    <div className="flex flex-col gap-6">
-      <section className="flex flex-col gap-4 rounded border p-5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 className="text-lg font-semibold">Сонголт</h2>
-            <p className="text-sm text-muted-foreground">Өнгө, материал, хэмжээ гэх мэт. Хослол бүр нэг variant болно.</p>
-          </div>
+    <>
+      {confirmDialog}
+      <FormCard
+        title="Сонголт"
+        tip="Өнгө, материал, хэмжээ гэх мэт. Хослол бүр нэг хувилбар болно. Нэг л янзаар зарах бараанд хэрэггүй."
+        aside={
           <Button
             type="button"
             size="sm"
             variant="secondary"
             disabled={options.length >= 5}
-            onClick={() => updOptions([...options, { name: options.length ? "" : "Өнгө", type: options.length ? "other" : "color", helpText: "", values: [{ value: "", swatch: "" }] }])}
+            onClick={() =>
+              setOptions([...options, { name: options.length ? "" : "Өнгө", type: options.length ? "other" : "color", helpText: "", values: [{ value: "", swatch: "" }] }])
+            }
           >
             <Plus aria-hidden /> Сонголт нэмэх
           </Button>
-        </div>
+        }
+      >
+        {options.length === 0 ? <p className="text-sm text-muted-foreground">Сонголтгүй бараа: доорх ганц хувилбараар зарагдана.</p> : null}
         {options.map((o, i) => (
-          <div key={i} className="flex flex-col gap-3 rounded bg-muted p-4">
-            <div className="flex flex-wrap gap-2">
-              <Input aria-label="Сонголтын нэр" placeholder="Өнгө" className="h-9 w-40 bg-background text-sm" value={o.name} onChange={(e) => renameOption(i, e.target.value)} />
+          <div key={i} className="space-y-3 rounded-xl bg-secondary/40 p-4">
+            <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 sm:grid-cols-[10rem_9rem_minmax(0,1fr)_auto]">
+              <NameInput
+                aria-label="Сонголтын нэр"
+                placeholder="Өнгө"
+                maxLength={40}
+                value={o.name}
+                onName={(name) => isTaken(options.map((x) => x.name), i, name) || onChange(renameOption({ options, variants }, i, name))}
+              />
+              <Button type="button" size="icon" variant="ghost" aria-label={`${o.name || "Сонголт"}: устгах`} className="max-md:size-11 sm:order-last" onClick={() => removeOption(i)}>
+                <Trash2 aria-hidden />
+              </Button>
               <Select
-                aria-label="Төрөл"
-                className="h-9 w-36 bg-background text-sm"
+                aria-label="Сонголтын төрөл"
                 value={o.type}
-                onChange={(e) => updOptions(options.map((x, j) => (j === i ? { ...x, type: e.target.value as OptionType } : x)))}
-              >
-                {OPTION_TYPES.map((t) => (
-                  <option key={t} value={t}>{OPTION_TYPE_LABEL[t]}</option>
-                ))}
-              </Select>
+                onValueChange={(type) => patchOption(i, { type: type as EditorOption["type"] })}
+                options={TYPE_OPTIONS}
+                className="max-sm:col-span-full"
+              />
               <Input
                 aria-label="Тусламж текст"
                 placeholder="Тайлбар (жишээ: хэмжээний заавар)"
-                className="h-9 min-w-48 flex-1 bg-background text-sm"
+                maxLength={300}
+                className="max-sm:col-span-full"
                 value={o.helpText}
-                onChange={(e) => updOptions(options.map((x, j) => (j === i ? { ...x, helpText: e.target.value } : x)))}
+                onChange={(e) => patchOption(i, { helpText: e.target.value })}
               />
-              <Button type="button" size="sm" variant="ghost" aria-label="Сонголт устгах" onClick={() => removeOption(i)}>
-                <Trash2 aria-hidden />
-              </Button>
             </div>
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               {o.values.map((val, j) => (
-                <div key={j} className="flex items-center gap-1 rounded border bg-background px-1.5">
+                <span key={j} className="field-edge flex h-11 items-center gap-1.5 rounded-md bg-secondary pl-2.5 has-focus-visible:outline-2 has-focus-visible:outline-ring md:h-9">
                   {o.type === "color" ? (
                     <>
-                      <span className="size-5 shrink-0 rounded-full border" style={{ background: val.swatch || "transparent" }} aria-hidden />
-                      <Input
-                        aria-label="Өнгөний код"
-                        placeholder="#000"
-                        className="h-8 w-20 border-0 px-1 text-xs"
+                      <span className="size-4 shrink-0 rounded-full ring-1 ring-hairline-strong" style={{ background: val.swatch || "transparent" }} aria-hidden />
+                      <input
+                        aria-label={`${val.value || "Утга"}: өнгөний код`}
+                        placeholder="#000000"
+                        className="w-18 bg-transparent font-mono text-xs outline-none placeholder:text-muted-foreground max-md:text-base"
                         value={val.swatch}
-                        onChange={(e) =>
-                          updOptions(options.map((x, k) => (k === i ? { ...x, values: x.values.map((y, l) => (l === j ? { ...y, swatch: e.target.value } : y)) } : x)))
-                        }
+                        onChange={(e) => patchOption(i, { values: o.values.map((x, l) => (l === j ? { ...x, swatch: e.target.value } : x)) })}
                       />
                     </>
                   ) : null}
-                  <Input aria-label="Утга" placeholder="Утга" className="h-8 w-28 border-0 px-1 text-sm" value={val.value} onChange={(e) => renameValue(i, j, e.target.value)} />
+                  <NameInput
+                    bare
+                    aria-label={`${o.name || "Сонголт"}: ${j + 1}-р утга`}
+                    placeholder="Утга"
+                    maxLength={60}
+                    className="w-28 bg-transparent text-base outline-none placeholder:text-muted-foreground md:text-sm"
+                    value={val.value}
+                    onName={(value) => isTaken(o.values.map((x) => x.value), j, value) || onChange(renameValue({ options, variants }, i, j, value))}
+                  />
                   <button
                     type="button"
-                    aria-label="Утга устгах"
-                    className="p-1 text-muted-foreground hover:text-foreground"
-                    onClick={() => updOptions(options.map((x, k) => (k === i ? { ...x, values: x.values.filter((_, l) => l !== j) } : x)))}
+                    aria-label={`${val.value || "Утга"}: хасах`}
+                    className="flex h-full w-9 items-center justify-center text-muted-foreground transition-colors hover:text-danger"
+                    onClick={() => patchOption(i, { values: o.values.filter((_, l) => l !== j) })}
                   >
-                    <X className="size-4" aria-hidden />
+                    <X className="size-3.5" aria-hidden />
                   </button>
-                </div>
+                </span>
               ))}
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                onClick={() => updOptions(options.map((x, k) => (k === i ? { ...x, values: [...x.values, { value: "", swatch: "" }] } : x)))}
-              >
+              <Button type="button" size="sm" variant="ghost" onClick={() => patchOption(i, { values: [...o.values, { value: "", swatch: "" }] })}>
                 <Plus aria-hidden /> Утга
               </Button>
             </div>
           </div>
         ))}
         {options.length ? (
-          <div>
-            <Button type="button" size="sm" variant="outline" onClick={generate}>
-              <Wand2 aria-hidden /> Сонголтоос variant үүсгэх
-            </Button>
-          </div>
-        ) : null}
-      </section>
-
-      <section className="flex flex-col gap-3 rounded border p-5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 className="text-lg font-semibold">Variant ({variants.length})</h2>
-            <p className="text-sm text-muted-foreground">Захиалсан тоог систем автоматаар тооцно. Нөөц захиалсан тооноос бага байж болохгүй.</p>
-          </div>
-          <Button type="button" size="sm" variant="secondary" onClick={addVariant}>
-            <Plus aria-hidden /> Variant нэмэх
+          <Button type="button" variant="secondary" onClick={() => void generate()}>
+            <Wand2 aria-hidden /> Сонголтоос хувилбар үүсгэх
           </Button>
-        </div>
+        ) : null}
+      </FormCard>
+
+      <FormCard
+        title="Үнэ ба үлдэгдэл"
+        tip="«Зарна»-г авсан хувилбар дэлгүүрт харагдахгүй. Хуучин үнийг зурж харуулна, хоосон бол харагдахгүй."
+        aside={
+          <Button type="button" size="sm" variant="secondary" onClick={addVariant}>
+            <Plus aria-hidden /> Хувилбар нэмэх
+          </Button>
+        }
+      >
         {variants.length === 0 ? (
-          <p className="rounded bg-warning/15 p-3 text-sm text-warning">Variant алга. Дор хаяж нэг variant (үнэ, нөөц) нэмэхгүй бол бараа зарагдахгүй.</p>
+          <p className="rounded-md bg-warning/10 px-3 py-2 text-sm text-warning">Хувилбар алга. Үнэ, үлдэгдэлтэй дор хаяж нэг хувилбаргүй бараа зарагдахгүй.</p>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead className="text-left text-xs text-muted-foreground">
-                <tr>
-                  {options.map((o, oi) => (
-                    <th key={oi} className="px-1 py-2 font-semibold">{o.name || "—"}</th>
-                  ))}
-                  <th className="px-1 py-2 font-semibold">SKU</th>
-                  <th className="px-1 py-2 font-semibold">Үнэ ₮</th>
-                  <th className="px-1 py-2 font-semibold">Хуучин үнэ ₮</th>
-                  <th className="px-1 py-2 font-semibold">Нөөц</th>
-                  <th className="px-1 py-2 font-semibold">Захиалсан</th>
-                  {images.length ? <th className="px-1 py-2 font-semibold">Зураг</th> : null}
-                  <th className="px-1 py-2 font-semibold">Идэвхтэй</th>
-                  <th />
-                </tr>
-              </thead>
-              <tbody>
-                {variants.map((v, i) => (
-                  <tr key={v.id ?? `new-${i}`} className={v.isActive ? undefined : "opacity-60"}>
-                    {options.map((o, oi) => (
-                      <td key={oi} className="px-1 py-1">
-                        <Select
-                          aria-label={o.name}
-                          className="h-9 w-28 px-2 text-sm"
-                          value={o.values.some((x) => x.value === v.options[o.name]) ? v.options[o.name] : ""}
-                          onChange={(e) => patchVariant(i, { options: { ...v.options, [o.name]: e.target.value } })}
-                        >
-                          <option value="" disabled>—</option>
-                          {o.values.filter((x) => x.value.trim()).map((x) => (
-                            <option key={x.value} value={x.value}>{x.value}</option>
-                          ))}
-                        </Select>
-                      </td>
-                    ))}
-                    <td className="px-1 py-1">
-                      <Input aria-label="SKU" className="h-9 w-40 px-2 font-mono text-xs" value={v.sku} onChange={(e) => patchVariant(i, { sku: e.target.value.toUpperCase() })} />
-                    </td>
-                    <td className="px-1 py-1">
-                      <Input aria-label="Үнэ" type="number" min={0} step={100} className="h-9 w-28 px-2 text-sm" value={v.price} onChange={(e) => patchVariant(i, { price: num(e.target.value) })} />
-                    </td>
-                    <td className="px-1 py-1">
-                      <Input
-                        aria-label="Хуучин үнэ"
-                        type="number"
-                        min={0}
-                        step={100}
-                        className="h-9 w-28 px-2 text-sm"
-                        value={v.compareAtPrice ?? ""}
-                        onChange={(e) => patchVariant(i, { compareAtPrice: e.target.value === "" ? null : num(e.target.value) })}
-                      />
-                    </td>
-                    <td className="px-1 py-1">
-                      <Input aria-label="Нөөц" type="number" min={v.reserved} className="h-9 w-20 px-2 text-sm" value={v.stock} onChange={(e) => patchVariant(i, { stock: num(e.target.value) })} />
-                    </td>
-                    <td className="px-1 py-1 text-center">
-                      {v.reserved ? <Badge tone="warning">{v.reserved}</Badge> : <span className="text-muted-foreground">0</span>}
-                    </td>
-                    {images.length ? (
-                      <td className="px-1 py-1">
-                        <Select aria-label="Зураг" className="h-9 w-28 px-2 text-xs" value={v.imageUrl ?? ""} onChange={(e) => patchVariant(i, { imageUrl: e.target.value || null })}>
-                          <option value="">—</option>
-                          {images.map((img, k) => (
-                            <option key={img.url} value={img.url}>#{k + 1} {img.alt ?? ""}</option>
-                          ))}
-                        </Select>
-                      </td>
-                    ) : null}
-                    <td className="px-1 py-1 text-center">
-                      <input type="checkbox" aria-label="Идэвхтэй" className="size-4 accent-foreground" checked={v.isActive} onChange={(e) => patchVariant(i, { isActive: e.target.checked })} />
-                    </td>
-                    <td className="px-1 py-1">
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="ghost"
-                        aria-label="Variant устгах"
-                        onClick={() => {
-                          if (v.reserved && !confirm("Энэ variant захиалгад түр хадгалагдсан байна. Хасвал устгахгүй, зөвхөн нуугдана. Үргэлжлүүлэх үү?")) return;
-                          updVariants(variants.filter((_, j) => j !== i));
-                        }}
-                      >
-                        <Trash2 aria-hidden />
-                      </Button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          <div role="group" aria-label="Хувилбарууд" className="overflow-hidden rounded-lg bg-muted/20 text-sm">
+            <div aria-hidden className={cn(ROW, "bg-muted/50 py-2 text-xs font-medium text-muted-foreground max-md:hidden")}>
+              <span>Хувилбар</span>
+              <span>Үнэ (₮)</span>
+              <span>Хуучин үнэ (₮)</span>
+              <span>Үлдэгдэл</span>
+              <span>Зарна</span>
+            </div>
+            {variants.map((v, i) => (
+              <VariantRow
+                key={v.id ?? `new-${i}`}
+                slug={slug}
+                variant={v}
+                options={options}
+                live={live.find((l) => l.id === v.id)}
+                showErrors={showErrors}
+                onPatch={(patch) => patchVariant(i, patch)}
+                onEdit={() => setEditing(i)}
+                onRemove={() => void removeVariant(i)}
+              />
+            ))}
           </div>
         )}
-        {variants.length ? (
-          <p className="text-xs text-muted-foreground">
-            Доод үнэ: {formatMNT(Math.min(...(variants.filter((v) => v.isActive).map((v) => v.price).concat(variants.some((v) => v.isActive) ? [] : [0]))))} (автоматаар шинэчлэгдэнэ)
-          </p>
-        ) : null}
-      </section>
+        {lowest > 0 && active.length ? <p className="text-xs text-muted-foreground">Жагсаалтад харагдах эхлэх үнэ: {formatMNT(lowest)}</p> : null}
+      </FormCard>
 
-      {onChange ? null : (
-        <div className="flex items-center gap-3">
-          <Button type="button" onClick={save} disabled={pending}>{pending ? "Хадгалж байна…" : "Сонголт, variant хадгалах"}</Button>
-          {dirty ? <span className="text-sm text-warning">Хадгалаагүй өөрчлөлт байна</span> : null}
-        </div>
-      )}
+      <Dialog open={editing !== null} onOpenChange={(open) => !open && setEditing(null)}>
+        {editing !== null && variants[editing] ? (
+          <VariantDialog
+            key={editing}
+            slug={slug}
+            variant={variants[editing]}
+            options={options}
+            images={images}
+            taken={(combo) => variants.some((v, j) => j !== editing && comboKey(v.options) === comboKey(combo))}
+            onDone={(patch) => {
+              patchVariant(editing, patch);
+              setEditing(null);
+            }}
+            onCancel={() => setEditing(null)}
+          />
+        ) : null}
+      </Dialog>
+    </>
+  );
+}
+
+/**
+ * Keeps what is typed to itself until it is left. The variants are renamed with
+ * it, and on the way to «300» stands «30», which may be another one's name.
+ */
+function NameInput({ value, onName, bare, ...props }: Omit<React.ComponentProps<"input">, "value" | "onChange" | "onBlur"> & { value: string; onName: (name: string) => void; bare?: boolean }) {
+  const [typed, setTyped] = useState<string | null>(null);
+  const Tag = bare ? "input" : Input;
+  return (
+    <Tag
+      {...props}
+      value={typed ?? value}
+      onChange={(e: React.ChangeEvent<HTMLInputElement>) => setTyped(e.target.value)}
+      onBlur={() => {
+        setTyped(null);
+        const name = typed?.trim() ?? value;
+        if (name !== value) onName(name);
+      }}
+    />
+  );
+}
+
+/** One line on a computer; on a phone the name and the buttons, then the three numbers under them. */
+const ROW = "grid grid-cols-3 gap-x-2 gap-y-2 px-3 md:grid-cols-[minmax(0,1fr)_8rem_8rem_8rem_7.5rem] md:gap-x-3";
+
+function VariantRow({
+  slug,
+  variant: v,
+  options,
+  live,
+  showErrors,
+  onPatch,
+  onEdit,
+  onRemove,
+}: {
+  slug: string;
+  variant: EditorVariant;
+  options: EditorOption[];
+  live: RowVariant | undefined;
+  showErrors: boolean;
+  onPatch: (patch: Partial<EditorVariant>) => void;
+  onEdit: () => void;
+  onRemove: () => void;
+}) {
+  const label = comboLabel(options, v);
+  // One that is not sold may keep a value that is no longer offered.
+  const missing = v.isActive ? options.filter((o) => !o.values.some((x) => x.value.trim() && x.value === v.options[o.name])).map((o) => o.name || "нэргүй") : [];
+  const problem = showErrors ? variantProblem(v) : null;
+  const stock = v.stock ?? live?.stock ?? 0;
+  const tooLow = !!live && stock < live.reserved;
+  const stockNote = live ? [v.stock === null ? "" : `Одоо ${live.stock}`, live.reserved ? `${live.reserved} нь захиалгад` : ""].filter(Boolean).join(" · ") : "";
+  const field = "h-11 px-2.5 tabular-nums md:h-9";
+  return (
+    <div role="group" aria-label={label} className={cn(ROW, "items-start py-3 odd:bg-muted/40 md:py-2")}>
+      <button type="button" onClick={onEdit} className={cn("group/name flex min-w-0 items-center gap-2.5 text-left max-md:order-1 max-md:col-span-2 md:min-h-9", !v.isActive && "opacity-60")}>
+        {v.imageUrl ? <ProductThumb url={v.imageUrl} className="size-9" /> : null}
+        <span className="min-w-0">
+          <span className="block truncate font-medium group-hover/name:underline">{label}</span>
+          {missing.length ? (
+            <span className="block text-xs text-danger">{missing.join(", ")} сонгоогүй</span>
+          ) : (
+            <span className="block truncate font-mono text-xs text-muted-foreground">{v.sku || autoSku(slug, v.options) || "SKU автоматаар"}</span>
+          )}
+        </span>
+      </button>
+      <span className="max-md:order-3">
+        <PhoneLabel>Үнэ (₮)</PhoneLabel>
+        <Input
+          type="number"
+          inputMode="numeric"
+          min={0}
+          step={100}
+          aria-label={`${label}: үнэ`}
+          aria-invalid={problem?.at === "price"}
+          placeholder="0"
+          className={field}
+          value={v.price || ""}
+          onChange={(e) => onPatch({ price: whole(e.target.value) })}
+        />
+      </span>
+      <span className="max-md:order-3">
+        <PhoneLabel>Хуучин үнэ</PhoneLabel>
+        <Input
+          type="number"
+          inputMode="numeric"
+          min={0}
+          step={100}
+          aria-label={`${label}: хуучин үнэ`}
+          aria-invalid={problem?.at === "compareAt"}
+          placeholder="—"
+          className={field}
+          value={v.compareAtPrice ?? ""}
+          onChange={(e) => onPatch({ compareAtPrice: e.target.value === "" ? null : whole(e.target.value) })}
+        />
+      </span>
+      <span className="max-md:order-3">
+        <PhoneLabel>Үлдэгдэл</PhoneLabel>
+        <Input
+          type="number"
+          inputMode="numeric"
+          min={live?.reserved ?? 0}
+          aria-label={`${label}: үлдэгдэл`}
+          aria-invalid={tooLow}
+          placeholder="0"
+          className={field}
+          value={v.stock ?? live?.stock ?? ""}
+          onChange={(e) => {
+            const next = whole(e.target.value);
+            onPatch(live && next === live.stock ? { stock: null, stockFrom: undefined } : { stock: next, stockFrom: live?.stock });
+          }}
+        />
+        {stockNote ? <span className={cn("mt-1 block text-xs tabular-nums", tooLow ? "text-danger" : "text-muted-foreground")}>{stockNote}</span> : null}
+      </span>
+      <span className="flex items-center max-md:order-2 max-md:justify-end md:min-h-9">
+        <Checkbox className="mr-auto max-md:mr-3" aria-label={`${label}: зарна`} title="Зарна" checked={v.isActive} onChange={(e) => onPatch({ isActive: e.target.checked })} />
+        <Button type="button" size="icon" variant="ghost" className="size-9" aria-label={`${label}: засах`} onClick={onEdit}>
+          <Pencil aria-hidden />
+        </Button>
+        <Button type="button" size="icon" variant="ghost" className="size-9" aria-label={`${label}: хасах`} onClick={onRemove}>
+          <Trash2 aria-hidden />
+        </Button>
+      </span>
+      {problem ? (
+        <span className="col-span-full max-md:order-4">
+          <FieldError>{problem.text}</FieldError>
+        </span>
+      ) : null}
     </div>
+  );
+}
+
+const PhoneLabel = ({ children }: { children: React.ReactNode }) => (
+  <span aria-hidden className="mb-1 block text-[11px] text-muted-foreground md:hidden">
+    {children}
+  </span>
+);
+
+/** What a variant is: its value of each option, its SKU and its picture. */
+function VariantDialog({
+  slug,
+  variant,
+  options,
+  images,
+  taken,
+  onDone,
+  onCancel,
+}: {
+  slug: string;
+  variant: EditorVariant;
+  options: EditorOption[];
+  images: { url: string; alt: string }[];
+  taken: (combo: Record<string, string>) => boolean;
+  onDone: (patch: Partial<EditorVariant>) => void;
+  onCancel: () => void;
+}) {
+  const [combo, setCombo] = useState(variant.options);
+  const [sku, setSku] = useState(variant.sku);
+  const [imageUrl, setImageUrl] = useState(variant.imageUrl);
+  const duplicate = options.length > 0 && taken(combo);
+  return (
+    <DialogContent
+      title="Хувилбар засах"
+      description={comboLabel(options, { ...variant, options: combo })}
+      footer={
+        <>
+          <Button type="button" variant="secondary" onClick={onCancel}>
+            Болих
+          </Button>
+          <Button type="button" disabled={duplicate} onClick={() => onDone({ options: combo, sku: sku.trim(), imageUrl })}>
+            Болсон
+          </Button>
+        </>
+      }
+    >
+      {options.length ? (
+        <div className="grid grid-cols-2 gap-3">
+          {options.map((o, i) => (
+            <Field key={i} label={o.name || "Нэргүй"} htmlFor={`variant-option-${i}`}>
+              <Select
+                id={`variant-option-${i}`}
+                value={combo[o.name] ?? ""}
+                aria-invalid={duplicate}
+                onValueChange={(value) => setCombo({ ...combo, [o.name]: value })}
+                options={o.values.filter((x) => x.value.trim()).map((x) => ({ value: x.value, label: x.value }))}
+              />
+            </Field>
+          ))}
+        </div>
+      ) : null}
+      {duplicate ? <FieldError>Ийм хослолтой хувилбар аль хэдийн байна.</FieldError> : null}
+      <Field label="SKU" htmlFor="variant-sku" hint="Хоосон бол барааны slug, сонголтоос үүснэ.">
+        <Input id="variant-sku" value={sku} maxLength={64} placeholder={autoSku(slug, combo)} className="font-mono" onChange={(e) => setSku(e.target.value.toUpperCase())} />
+      </Field>
+      {images.length ? (
+        <fieldset className="space-y-2">
+          <legend className="text-sm font-medium leading-none">Зураг</legend>
+          <div className="flex flex-wrap gap-2 p-0.5">
+            {[null, ...images].map((img, i) => {
+              const url = img?.url ?? null;
+              return (
+                <button
+                  key={url ?? "none"}
+                  type="button"
+                  aria-pressed={imageUrl === url}
+                  aria-label={img ? img.alt || `${i}-р зураг` : "Зураггүй"}
+                  onClick={() => setImageUrl(url)}
+                  className={cn("rounded-md outline-offset-2", imageUrl === url && "ring-2 ring-foreground ring-offset-2 ring-offset-card")}
+                >
+                  {img ? <ProductThumb url={img.url} className="size-14" /> : <span className="flex size-14 items-center justify-center rounded-md bg-secondary text-xs text-muted-foreground">Байхгүй</span>}
+                </button>
+              );
+            })}
+          </div>
+        </fieldset>
+      ) : null}
+    </DialogContent>
   );
 }

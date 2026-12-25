@@ -21,7 +21,7 @@ export const HOME_BLOCK_META: Record<
   { label: string; description: string; defaultTitle: string; defaultLimit?: number; multiple?: boolean }
 > = {
   categories: { label: "Ангиллууд", description: "Идэвхтэй ангиллуудын зурагтай жагсаалт", defaultTitle: "Ангилал" },
-  featured: { label: "Онцлох бүтээгдэхүүн", description: "“Онцлох” гэж тэмдэглэсэн бараа", defaultTitle: "Онцлох бүтээгдэхүүн", defaultLimit: 8 },
+  featured: { label: "Онцлох бүтээгдэхүүн", description: "«Онцлох» гэж тэмдэглэсэн бараа", defaultTitle: "Онцлох бүтээгдэхүүн", defaultLimit: 8 },
   new_arrivals: { label: "Шинэ бүтээгдэхүүн", description: "Хамгийн сүүлд нэмэгдсэн бараа", defaultTitle: "Шинэ бүтээгдэхүүн", defaultLimit: 8 },
   best_sellers: { label: "Их зарагдсан", description: "Зарагдсан тоогоор эрэмбэлсэн бараа", defaultTitle: "Их зарагдсан", defaultLimit: 8 },
   category_products: {
@@ -31,16 +31,16 @@ export const HOME_BLOCK_META: Record<
     defaultLimit: 8,
     multiple: true,
   },
-  factory_banner: { label: "Үйлдвэрийн баннер", description: "“Үйлдвэрээс шууд” танилцуулга хэсэг", defaultTitle: "Үйлдвэрээс шууд таны гарт" },
+  factory_banner: { label: "Үйлдвэрийн баннер", description: "«Үйлдвэрээс шууд» танилцуулга хэсэг", defaultTitle: "Үйлдвэрээс шууд таны гарт" },
   cnc_promo: { label: "CNC баннер", description: "CNC зүсвэрийн үнийн санал авах урилга", defaultTitle: "Өөрийн зургаар CNC зүсвэр хийлгэх" },
 };
 
 export const homeSectionSchema = z.object({
   type: z.enum(HOME_BLOCK_TYPES),
   enabled: z.boolean(),
-  title: z.string().trim().max(80).optional(),
-  categoryId: z.string().trim().max(64).optional(),
-  limit: z.number().int().min(1).max(24).optional(),
+  title: z.string().trim().max(80, "80 тэмдэгтээс ихгүй").optional(),
+  categoryId: z.string().trim().max(64, "Ангилал буруу байна").optional(),
+  limit: z.number("Тоо оруулна уу").int("Бүхэл тоо оруулна уу").min(1, "1-ээс багагүй").max(24, "24-өөс ихгүй").optional(),
 });
 
 export type HomeSection = z.infer<typeof homeSectionSchema>;

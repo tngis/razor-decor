@@ -1,19 +1,26 @@
+import { Phone } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { z } from "zod";
-import { Badge } from "@/components/ui/misc";
 import { RETURN_STATUS_LABEL, RETURN_STATUS_TONE, type ReturnStatus } from "@/features/admin/moderation/labels";
 import { ReturnActions } from "@/features/admin/moderation/return-actions";
 import { signCustomerUploads } from "@/features/admin/moderation/storage";
+import { ORDER_TONE } from "@/features/admin/orders/status-tone";
+import { BackLink } from "@/features/admin/ui/back-link";
+import { Badge } from "@/features/admin/ui/badge";
+import { Card } from "@/features/admin/ui/card";
+import { ContactRow, ContactRows, DetailColumns, DetailHeader, Fact } from "@/features/admin/ui/detail";
 import { ORDER_STATUS_LABEL } from "@/features/orders/status";
 import { requireRole } from "@/lib/auth";
-import { formatDateTime, formatMNT } from "@/lib/format";
+import { formatDate, formatMNT } from "@/lib/format";
 import { createClient } from "@/lib/supabase/server";
 import type { OrderStatus } from "@/types/domain";
 
 export const metadata = { title: "Буцаалт" };
 
-type OrderEmbed = { id: string; number: string; customer_name: string; phone: string; status: OrderStatus; total: number; created_at: string } | null;
+type OrderEmbed = { id: string; number: string; customer_name: string; phone: string; status: OrderStatus; total: number; created_at: string; user_id: string | null } | null;
+
+const moment = (at: string) => formatDate(at, "yyyy.MM.dd · HH:mm");
 
 export default async function AdminReturnDetail({ params }: PageProps<"/admin/returns/[id]">) {
   await requireRole(["operator", "super_admin"]);
@@ -22,13 +29,13 @@ export default async function AdminReturnDetail({ params }: PageProps<"/admin/re
   const supabase = await createClient();
   const { data: r } = await supabase
     .from("return_requests")
-    .select("id, order_id, item_ids, reason, images, status, admin_note, created_at, updated_at, orders(id, number, customer_name, phone, status, total, created_at)")
+    .select("id, order_id, item_ids, reason, images, status, admin_note, created_at, updated_at, orders(id, number, customer_name, phone, status, total, created_at, user_id)")
     .eq("id", id)
     .maybeSingle();
   if (!r) notFound();
   const order = r.orders as unknown as OrderEmbed;
   const status = r.status as ReturnStatus;
-  const itemIds = (r.item_ids as string[]) ?? [];
+  const itemIds = (r.item_ids as string[] | null) ?? [];
   const imagePaths = (r.images as string[] | null) ?? [];
 
   const [{ data: items }, signed] = await Promise.all([
@@ -42,109 +49,118 @@ export default async function AdminReturnDetail({ params }: PageProps<"/admin/re
   const total = lines.reduce((s, i) => s + (i.line_total as number), 0);
 
   return (
-    <div className="grid gap-8 xl:grid-cols-[1fr_380px]">
-      <div className="flex flex-col gap-6">
-        <Link href="/admin/returns" className="text-sm text-muted-foreground hover:underline">← Буцаалтууд</Link>
-        <div className="flex flex-wrap items-center gap-3">
-          <h1 className="text-3xl font-bold">Буцаалт {order ? order.number : ""}</h1>
-          <Badge tone={RETURN_STATUS_TONE[status]}>{RETURN_STATUS_LABEL[status]}</Badge>
-        </div>
-        <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-[15px]">
-          <dt className="text-muted-foreground">Захиалга</dt>
-          <dd>
-            {order ? (
-              <>
-                <Link href={`/admin/orders/${order.id}`} className="font-semibold underline underline-offset-4">{order.number}</Link>
-                <span className="text-muted-foreground"> · {ORDER_STATUS_LABEL[order.status]} · {formatMNT(order.total)} · {formatDateTime(order.created_at)}</span>
-              </>
-            ) : "—"}
-          </dd>
-          <dt className="text-muted-foreground">Харилцагч</dt>
-          <dd>
-            {order ? (
-              <>
-                {order.customer_name} · <a href={`tel:${order.phone}`} className="font-semibold underline underline-offset-4">{order.phone}</a>
-              </>
-            ) : "—"}
-          </dd>
-          <dt className="text-muted-foreground">Илгээсэн</dt><dd>{formatDateTime(r.created_at)}</dd>
-          {r.updated_at !== r.created_at ? <><dt className="text-muted-foreground">Шинэчилсэн</dt><dd>{formatDateTime(r.updated_at)}</dd></> : null}
-        </dl>
+    <div className="space-y-6">
+      <BackLink href="/admin/returns">Буцаалтууд</BackLink>
 
-        <section className="flex flex-col gap-2">
-          <h2 className="text-xl font-semibold">Буцаах бараа</h2>
-          <div className="overflow-x-auto rounded border">
-            <table className="w-full text-sm">
-              <thead className="bg-muted text-left">
-                <tr>{["Бараа", "SKU", "Үнэ", "Тоо", "Дүн"].map((h) => <th key={h} className="whitespace-nowrap px-4 py-3 font-semibold">{h}</th>)}</tr>
-              </thead>
-              <tbody className="divide-y">
-                {lines.map((i) => (
-                  <tr key={i.id}>
-                    <td className="px-4 py-3">
-                      {i.product_name}
-                      {i.variant_label ? <span className="text-muted-foreground"> ({i.variant_label})</span> : null}
-                      {i.customization ? <Badge tone="warning" className="ml-2">Хувийн тохиргоотой</Badge> : null}
-                    </td>
-                    <td className="px-4 py-3 text-muted-foreground">{i.sku ?? "—"}</td>
-                    <td className="whitespace-nowrap px-4 py-3">{formatMNT(i.unit_price)}</td>
-                    <td className="px-4 py-3">{i.quantity}</td>
-                    <td className="whitespace-nowrap px-4 py-3">{formatMNT(i.line_total)}</td>
-                  </tr>
+      <DetailHeader title={`Буцаалт${order ? ` ${order.number}` : ""}`} tone={RETURN_STATUS_TONE[status]} status={RETURN_STATUS_LABEL[status]}>
+        <Fact label="Илгээсэн">
+          <span className="tabular-nums">{moment(r.created_at)}</span>
+        </Fact>
+        {status !== "requested" ? (
+          <Fact label="Шийдсэн">
+            <span className="tabular-nums">{moment(r.updated_at)}</span>
+          </Fact>
+        ) : null}
+        <Fact label="Барааны дүн">
+          <span className="font-semibold tabular-nums">{formatMNT(total)}</span>
+        </Fact>
+      </DetailHeader>
+
+      <DetailColumns
+        main={
+          <>
+            <Card className="overflow-hidden text-sm max-lg:order-1">
+              <h2 className="sr-only">Буцаах бараа</h2>
+              <ol className="[&>li:nth-child(even)]:bg-secondary/60">
+                {lines.map((i, n) => (
+                  <li key={i.id} className="flex gap-3 p-4">
+                    <span className="shrink-0 tabular-nums text-muted-foreground">{n + 1}.</span>
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <p className="flex flex-wrap items-center gap-x-2 gap-y-1 font-medium">
+                        {i.product_name}
+                        {i.customization ? <Badge tone="warning">Хувийн тохиргоотой</Badge> : null}
+                      </p>
+                      {i.variant_label || i.sku ? <p className="text-muted-foreground">{[i.variant_label, i.sku].filter(Boolean).join(" · ")}</p> : null}
+                      <p className="tabular-nums text-muted-foreground">
+                        {formatMNT(i.unit_price)} × {i.quantity}
+                      </p>
+                    </div>
+                    <span className="shrink-0 font-medium tabular-nums">{formatMNT(i.line_total)}</span>
+                  </li>
                 ))}
-              </tbody>
-              {lines.length ? (
-                <tfoot>
-                  <tr className="border-t font-semibold">
-                    <td className="px-4 py-3" colSpan={4}>Нийт (хөнгөлөлт, хүргэлт тооцоогүй)</td>
-                    <td className="whitespace-nowrap px-4 py-3">{formatMNT(total)}</td>
-                  </tr>
-                </tfoot>
+              </ol>
+              <div className="space-y-1 p-4 pt-3">
+                {lines.length < itemIds.length ? <p className="text-danger">{itemIds.length - lines.length} бараа захиалгаас олдсонгүй.</p> : null}
+                <p className="flex justify-between gap-3 font-semibold">
+                  <span>Нийт</span>
+                  <span className="tabular-nums">{formatMNT(total)}</span>
+                </p>
+                <p className="text-xs text-muted-foreground">Ашигласан оноо, хүргэлтийн төлбөр тооцоогүй дүн.</p>
+              </div>
+            </Card>
+
+            <Card className="space-y-4 p-5 text-sm max-lg:order-2">
+              <h2 className="font-medium">Шалтгаан</h2>
+              <p className="whitespace-pre-line wrap-anywhere">{r.reason}</p>
+              {images.length ? (
+                <ul className="flex flex-wrap gap-3">
+                  {images.map((src, n) => (
+                    <li key={src}>
+                      <a href={src} target="_blank" rel="noreferrer" className="block size-28 overflow-hidden rounded-lg bg-secondary">
+                        {/* eslint-disable-next-line @next/next/no-img-element -- short-lived signed URLs */}
+                        <img src={src} alt={`Зураг ${n + 1}`} className="size-full object-cover" />
+                      </a>
+                    </li>
+                  ))}
+                </ul>
               ) : null}
-            </table>
-            {lines.length < itemIds.length ? (
-              <p className="p-4 text-sm text-danger">{itemIds.length - lines.length} бараа захиалгаас олдсонгүй.</p>
+            </Card>
+
+            {order ? (
+              <Card className="p-5 text-sm max-lg:order-4">
+                <h2 className="font-medium">Захиалга ба харилцагч</h2>
+                <p className="mt-1 text-muted-foreground">{order.customer_name}</p>
+                <ContactRows>
+                  <ContactRow icon={Phone} label="Утас" copy={order.phone}>
+                    <a href={`tel:${order.phone}`} className="tabular-nums underline-offset-4 hover:underline">
+                      {order.phone}
+                    </a>
+                  </ContactRow>
+                </ContactRows>
+                <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2">
+                  <Link href={`/admin/orders/${order.id}`} className="font-mono underline-offset-4 hover:underline">
+                    {order.number} →
+                  </Link>
+                  <Badge tone={ORDER_TONE[order.status]}>{ORDER_STATUS_LABEL[order.status]}</Badge>
+                  <span className="tabular-nums text-muted-foreground">
+                    {formatMNT(order.total)} · {moment(order.created_at)}
+                  </span>
+                </div>
+                {order.user_id ? (
+                  <Link href={`/admin/customers/${order.user_id}`} className="mt-3 inline-block underline-offset-4 hover:underline">
+                    Бүртгэлтэй харилцагчийн хуудас →
+                  </Link>
+                ) : null}
+              </Card>
             ) : null}
-          </div>
-        </section>
-
-        <section className="flex flex-col gap-2">
-          <h2 className="text-xl font-semibold">Шалтгаан</h2>
-          <p className="whitespace-pre-line rounded bg-muted p-4">{r.reason}</p>
-        </section>
-
-        {images.length ? (
-          <section className="flex flex-col gap-2">
-            <h2 className="text-xl font-semibold">Зураг</h2>
-            <div className="flex flex-wrap gap-3">
-              {images.map((src, i) => (
-                <a key={src} href={src} target="_blank" rel="noreferrer" className="block size-28 overflow-hidden rounded border">
-                  {/* eslint-disable-next-line @next/next/no-img-element -- short-lived signed URLs */}
-                  <img src={src} alt={`Зураг ${i + 1}`} className="size-full object-cover" />
-                </a>
-              ))}
-            </div>
-          </section>
-        ) : null}
-
-        {r.admin_note ? (
-          <section className="flex flex-col gap-2">
-            <h2 className="text-xl font-semibold">Админы тэмдэглэл</h2>
-            <p className="whitespace-pre-line rounded border p-4">{r.admin_note}</p>
-          </section>
-        ) : null}
-      </div>
-
-      <aside className="flex h-fit flex-col gap-4 rounded border p-5">
-        <h2 className="text-xl font-semibold">Шийдвэр</h2>
-        <ReturnActions id={r.id} status={status} />
-        {status === "rejected" || status === "completed" ? (
-          <p className="text-sm text-muted-foreground">Энэ хүсэлт {RETURN_STATUS_LABEL[status].toLowerCase()} төлөвтэй.</p>
-        ) : null}
-        <p className="border-t pt-4 text-[13px] text-muted-foreground">
-          Мөнгө буцаалт, барааны үлдэгдэл, loyalty оноо болон захиалгын «{ORDER_STATUS_LABEL.returned}» төлөвийг гараар хийнэ. Энэ хуудас зөвхөн хүсэлтийн төлөвийг өөрчилнө.
-        </p>
-      </aside>
+          </>
+        }
+        aside={
+          <Card className="space-y-4 p-5 max-lg:order-3">
+            <h2 className="font-medium">Шийдвэр</h2>
+            {r.admin_note ? (
+              <div className="space-y-1 text-sm">
+                <h3 className="text-xs text-muted-foreground">Тэмдэглэл</h3>
+                <p className="whitespace-pre-line wrap-anywhere">{r.admin_note}</p>
+              </div>
+            ) : null}
+            <ReturnActions key={status} id={r.id} status={status} />
+            <p className="text-xs text-muted-foreground">
+              Энэ хуудас зөвхөн хүсэлтийн төлөвийг өөрчилнө. Мөнгө, барааны үлдэгдэл, оноо, захиалгын «{ORDER_STATUS_LABEL.returned}» төлөвийг гараар хийнэ.
+            </p>
+          </Card>
+        }
+      />
     </div>
   );
 }

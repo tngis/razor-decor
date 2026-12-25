@@ -1,126 +1,103 @@
 "use client";
 
 import { X } from "lucide-react";
-import { useMemo, useState, useTransition } from "react";
-import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
+import { useMemo } from "react";
 import { saveDeliveryBlackout } from "@/features/admin/content/actions";
-import { DELIVERY_BLACKOUT_ADMIN_DAYS, DELIVERY_BLACKOUT_LABEL, formatDayLabel, ubDayFromNow } from "@/lib/delivery";
+import { Button } from "@/features/admin/ui/button";
+import { SettingsCard, useSettings } from "@/features/admin/ui/settings-card";
+import { DELIVERY_BLACKOUT_ADMIN_DAYS, DELIVERY_BLACKOUT_LABEL, deliveryBlackoutSchema, formatDayLabel, ubDayFromNow } from "@/lib/delivery";
 import { cn } from "@/lib/utils";
 
-const WEEK = ["Да", "Мя", "Лх", "Пү", "Ба", "Бя", "Ня"];
-const MONTHS = ["1-р сар", "2-р сар", "3-р сар", "4-р сар", "5-р сар", "6-р сар", "7-р сар", "8-р сар", "9-р сар", "10-р сар", "11-р сар", "12-р сар"];
+const WEEKDAYS = ["Да", "Мя", "Лх", "Пү", "Ба", "Бя", "Ня"];
 
-/** Whole days without delivery (Vonscent «Хүргэлтгүй өдөр»): checkout disables them, existing orders are untouched. */
-export function BlackoutEditor({ initial }: { initial: string[] }) {
-  const [days, setDays] = useState<Set<string>>(new Set(initial));
-  const [dirty, setDirty] = useState(false);
-  const [pending, start] = useTransition();
+/** Monday = 0. */
+const weekday = (day: string) => (new Date(`${day}T00:00:00Z`).getUTCDay() + 6) % 7;
 
-  // Tomorrow … +60 days, grouped by month, Monday-first.
+/**
+ * Days without delivery, pressed on a calendar of the next two months.
+ * Checkout does not offer them; orders already placed keep their day.
+ * `now` is the server's, so the first day is the same on both sides.
+ */
+export function BlackoutEditor({ initial, now, savedAt }: { initial: string[]; now: string; savedAt?: string | null }) {
+  const { value, set, card } = useSettings({ days: initial }, (v) => deliveryBlackoutSchema.safeParse(v), saveDeliveryBlackout);
+  const { days } = value;
   const months = useMemo(() => {
-    const list = Array.from({ length: DELIVERY_BLACKOUT_ADMIN_DAYS }, (_, i) => ubDayFromNow(i + 1));
-    const groups = new Map<string, string[]>();
-    for (const d of list) {
-      const key = d.slice(0, 7);
-      groups.set(key, [...(groups.get(key) ?? []), d]);
+    const from = new Date(now);
+    const byMonth = new Map<string, string[]>();
+    for (let i = 1; i <= DELIVERY_BLACKOUT_ADMIN_DAYS; i++) {
+      const day = ubDayFromNow(i, from);
+      byMonth.set(day.slice(0, 7), [...(byMonth.get(day.slice(0, 7)) ?? []), day]);
     }
-    return [...groups.entries()];
-  }, []);
+    return [...byMonth];
+  }, [now]);
+  const upcoming = days.filter((d) => d >= months[0][1][0]);
 
-  function toggle(d: string) {
-    setDays((s) => {
-      const n = new Set(s);
-      if (n.has(d)) n.delete(d);
-      else n.add(d);
-      return n;
-    });
-    setDirty(true);
-  }
-
-  function save() {
-    start(async () => {
-      const r = await saveDeliveryBlackout({ days: [...days] });
-      if ("error" in r) toast.error(r.error);
-      else {
-        toast.success("Хүргэлтгүй өдрүүд хадгалагдлаа");
-        setDirty(false);
-      }
-    });
-  }
-
-  const sorted = [...days].sort();
+  const toggle = (day: string) => set({ days: days.includes(day) ? days.filter((d) => d !== day) : [...days, day].sort() });
 
   return (
-    <section className="flex flex-col gap-4 rounded border p-5">
-      <div>
-        <h2 className="text-xl font-semibold">Хүргэлтгүй өдөр</h2>
-        <p className="text-sm text-muted-foreground">
-          Сонгосон өдөр checkout дээр идэвхгүй болж «{DELIVERY_BLACKOUT_LABEL}» гэж харагдана. Аль хэдийн хийгдсэн захиалгад нөлөөлөхгүй.
-        </p>
-      </div>
-      <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-        {months.map(([key, list]) => {
-          const [y, m] = key.split("-").map(Number);
-          const firstDow = (new Date(Date.UTC(y, m - 1, Number(list[0].slice(8)))).getUTCDay() + 6) % 7;
-          return (
-            <div key={key} className="flex flex-col gap-2">
-              <span className="text-sm font-semibold">
-                {y} оны {MONTHS[m - 1]}
-              </span>
-              <div className="grid grid-cols-7 gap-1 text-center text-xs">
-                {WEEK.map((w) => (
-                  <span key={w} className="text-muted-foreground">
-                    {w}
-                  </span>
-                ))}
-                {Array.from({ length: firstDow }, (_, i) => (
-                  <span key={`pad-${i}`} />
-                ))}
-                {list.map((d) => (
-                  <button
-                    key={d}
-                    type="button"
-                    onClick={() => toggle(d)}
-                    aria-pressed={days.has(d)}
-                    aria-label={formatDayLabel(d)}
-                    className={cn("aspect-square rounded text-sm", days.has(d) ? "bg-danger text-white" : "hover:bg-muted")}
-                  >
-                    {Number(d.slice(8))}
-                  </button>
-                ))}
-              </div>
+    <SettingsCard title="Хүргэлтгүй өдөр" savedAt={savedAt} {...card}>
+      <p className="text-xs text-muted-foreground">
+        Хүргэлт хийж чадахгүй өдрүүдээ дарж сонгоно уу. Захиалга өгөхөд тэр өдрүүд сонгогдохгүй болж «{DELIVERY_BLACKOUT_LABEL}» гэж харагдана. Аль хэдийн тэр өдөр рүү өгсөн
+        захиалгад нөлөөлөхгүй.
+      </p>
+      <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+        {months.map(([month, list]) => (
+          <div key={month} className="space-y-2">
+            <p className="text-sm font-medium">
+              {month.slice(0, 4)} оны {Number(month.slice(5))}-р сар
+            </p>
+            <div className="grid grid-cols-7 gap-1 text-center">
+              {WEEKDAYS.map((w) => (
+                <span key={w} className="text-[11px] text-muted-foreground">
+                  {w}
+                </span>
+              ))}
+              {list.map((day, i) => (
+                <button
+                  key={day}
+                  type="button"
+                  onClick={() => toggle(day)}
+                  aria-pressed={days.includes(day)}
+                  aria-label={formatDayLabel(day)}
+                  style={i === 0 ? { gridColumnStart: weekday(day) + 1 } : undefined}
+                  className={cn("aspect-square rounded-md text-sm tabular-nums transition-colors", days.includes(day) ? "bg-cta font-medium text-cta-foreground" : "bg-secondary hover:bg-accent")}
+                >
+                  {Number(day.slice(8))}
+                </button>
+              ))}
             </div>
-          );
-        })}
-      </div>
-      <div className="flex flex-wrap items-center gap-2 text-sm">
-        <span className="text-muted-foreground">Хаагдсан өдөр: {sorted.length}</span>
-        {sorted.map((d) => (
-          <button key={d} type="button" onClick={() => toggle(d)} className="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5">
-            {formatDayLabel(d)} <X className="size-3" aria-hidden />
-          </button>
+          </div>
         ))}
-        {sorted.length ? (
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            onClick={() => {
-              setDays(new Set());
-              setDirty(true);
-            }}
-          >
-            Бүгдийг арилгах
-          </Button>
-        ) : null}
       </div>
-      <div className="flex items-center gap-3">
-        <Button type="button" onClick={save} disabled={pending || !dirty}>
-          {pending ? "Хадгалж байна…" : "Хадгалах"}
-        </Button>
-        {dirty ? <span className="text-sm text-warning">Хадгалаагүй өөрчлөлт байна</span> : null}
-      </div>
-    </section>
+      {upcoming.length ? (
+        <div className="space-y-2">
+          <div className="flex items-center justify-between gap-3">
+            <p className="text-sm">
+              Хаагдсан өдөр: <span className="font-medium tabular-nums">{upcoming.length}</span>
+            </p>
+            <Button type="button" variant="ghost" size="sm" onClick={() => set({ days: [] })}>
+              Бүгдийг арилгах
+            </Button>
+          </div>
+          <ul className="flex flex-wrap gap-1.5">
+            {upcoming.map((day) => (
+              <li key={day}>
+                <button
+                  type="button"
+                  onClick={() => toggle(day)}
+                  aria-label={`${formatDayLabel(day)}, нээх`}
+                  className="inline-flex min-h-8 items-center gap-1 rounded-full bg-secondary pl-3 pr-2 text-xs tabular-nums transition-colors hover:bg-accent"
+                >
+                  {formatDayLabel(day)}
+                  <X className="size-3.5" aria-hidden />
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : (
+        <p className="text-sm text-muted-foreground">Хаагдсан өдөр алга, бүх өдөр хүргэлттэй.</p>
+      )}
+    </SettingsCard>
   );
 }

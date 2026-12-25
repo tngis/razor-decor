@@ -1,39 +1,64 @@
 "use client";
 
-import { useState, useTransition } from "react";
-import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
-import { Field, Input } from "@/components/ui/input";
+import Link from "next/link";
+import { Field, Input } from "@/features/admin/ui/input";
+import { SettingsCard, useSettings } from "@/features/admin/ui/settings-card";
+import { formatMNT } from "@/lib/format";
 import { updateLoyaltySettings } from "./actions";
+import { formatPoints } from "./labels";
+import { loyaltySettingsSchema } from "./loyalty-schema";
 
-export function LoyaltySettingsForm({ earnRate, pointValue }: { earnRate: number; pointValue: number }) {
-  const [pending, start] = useTransition();
-  const [earnPercent, setEarnPercent] = useState(String(Math.round(earnRate * 10_000) / 100));
-  const [value, setValue] = useState(String(pointValue));
+const EXAMPLE = 100_000;
 
+export function LoyaltySettingsForm({ earnRate, pointValue, savedAt }: { earnRate: number; pointValue: number; savedAt: string | null }) {
+  const { value, set, errors, card } = useSettings(
+    { earnPercent: String(Math.round(earnRate * 10_000) / 100), pointValue: String(pointValue) },
+    (v) => {
+      const parsed = loyaltySettingsSchema.safeParse(v);
+      // The action reads what was typed by the same rules.
+      return parsed.success ? { ...parsed, data: v } : parsed;
+    },
+    updateLoyaltySettings,
+  );
+  const parsed = loyaltySettingsSchema.shape.earnPercent.safeParse(value.earnPercent);
   return (
-    <form
-      className="flex flex-col gap-4"
-      onSubmit={(e) => {
-        e.preventDefault();
-        start(async () => {
-          const r = await updateLoyaltySettings({ earnPercent, pointValue: value });
-          if ("error" in r) toast.error(r.error);
-          else toast.success("Тохиргоо хадгалагдлаа");
-        });
-      }}
-    >
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Оноо цуглуулах хувь (%)" htmlFor="earnPercent" hint="Төлөгдсөн барааны дүнгээс (хүргэлтгүй)">
-          <Input id="earnPercent" inputMode="decimal" value={earnPercent} onChange={(e) => setEarnPercent(e.target.value)} required />
+    <SettingsCard title="Тохиргоо" savedAt={savedAt} {...card}>
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <Field
+          label="Оноо цуглуулах хувь (%)"
+          htmlFor="loyalty-earn"
+          error={errors.earnPercent}
+          hint={`Төлөгдсөн барааны дүнгээс, хүргэлт ороогүй.${parsed.success ? ` ${formatMNT(EXAMPLE)} бараа → ${formatPoints(Math.floor((EXAMPLE * parsed.data) / 100))} оноо.` : ""}`}
+        >
+          <Input
+            id="loyalty-earn"
+            name="earnPercent"
+            inputMode="decimal"
+            maxLength={5}
+            value={value.earnPercent}
+            aria-invalid={!!errors.earnPercent}
+            onChange={(e) => set({ earnPercent: e.target.value.replace(/[^\d.,]/g, "") })}
+          />
         </Field>
-        <Field label="1 онооны үнэ (₮)" htmlFor="pointValue" hint="Анхааруулга: checkout одоогоор 1 оноо = ₮1 гэж тооцдог">
-          <Input id="pointValue" inputMode="numeric" value={value} onChange={(e) => setValue(e.target.value)} required />
+        <Field label="1 онооны үнэ (₮)" htmlFor="loyalty-value" error={errors.pointValue} hint="Анхааруулга: захиалга өгөхөд одоогоор 1 оноог 1₮ гэж тооцдог.">
+          <Input
+            id="loyalty-value"
+            name="pointValue"
+            inputMode="numeric"
+            maxLength={4}
+            value={value.pointValue}
+            aria-invalid={!!errors.pointValue}
+            onChange={(e) => set({ pointValue: e.target.value.replace(/\D/g, "") })}
+          />
         </Field>
       </div>
-      <Button type="submit" disabled={pending} className="self-start">
-        {pending ? "Хадгалж байна…" : "Хадгалах"}
-      </Button>
-    </form>
+      <p className="text-sm text-muted-foreground">
+        Нэг хүний оноог{" "}
+        <Link href="/admin/customers" className="text-foreground underline underline-offset-4">
+          Харилцагч
+        </Link>{" "}
+        хэсэгт түүний хуудаснаас засна.
+      </p>
+    </SettingsCard>
   );
 }

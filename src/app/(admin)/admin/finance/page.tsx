@@ -1,191 +1,249 @@
+import { ArrowRight, Calculator, Receipt, Wallet } from "lucide-react";
 import Link from "next/link";
-import { Badge } from "@/components/ui/misc";
-import { BarChart } from "@/features/admin/finance/bar-chart";
-import { ProfitSection } from "@/features/admin/finance/costs/profit-section";
-import { PAYMENT_STATUS_LABEL, PAYMENT_STATUS_TONE, type PaymentStatus } from "@/features/admin/finance/labels";
+import { FigureRows, FinanceLines, signedMNT } from "@/features/admin/finance/finance-lines";
+import { PAYMENT_STATUS_LABEL, type PaymentStatus } from "@/features/admin/finance/labels";
+import { MonthsTable } from "@/features/admin/finance/months-table";
+import { PaymentsTable, type PaymentRow } from "@/features/admin/finance/payments-table";
 import { getFinanceSummary, getProfitByMonth, getProfitSummary, getSalesByDay } from "@/features/admin/finance/queries";
-import { RangePicker } from "@/features/admin/finance/range-picker";
-import { firstParam, resolveRange } from "@/features/admin/finance/range";
+import { RANGE_PRESETS, firstParam, rangeLabel, rangeQuery, resolveRange } from "@/features/admin/finance/range";
+import { SalesChart, salesSeries } from "@/features/admin/finance/sales-series";
+import { Button } from "@/features/admin/ui/button";
+import { Card } from "@/features/admin/ui/card";
+import { DateRangeFilter } from "@/features/admin/ui/date-range-filter";
+import { EmptyState } from "@/features/admin/ui/empty-state";
+import { FilterChip } from "@/features/admin/ui/filter-chip";
+import { ScrollRow } from "@/features/admin/ui/filter-segment";
+import { PageHeader } from "@/features/admin/ui/page-header";
+import { Pager, leaveEmptyPage, makeHref } from "@/features/admin/ui/pager";
+import { Stat } from "@/features/admin/ui/stat";
 import { requireRole } from "@/lib/auth";
-import { formatDateTime, formatMNT } from "@/lib/format";
+import { formatMNT } from "@/lib/format";
 import { createClient } from "@/lib/supabase/server";
-import { cn } from "@/lib/utils";
 
 export const metadata = { title: "Санхүү" };
 
-const PAYMENT_STATUSES = Object.keys(PAYMENT_STATUS_LABEL) as PaymentStatus[];
-const PAYMENTS_LIMIT = 200;
-
-type PaymentRow = {
-  id: string;
-  provider: string;
-  sender_invoice_no: string;
-  invoice_id: string | null;
-  provider_payment_id: string | null;
-  amount: number;
-  status: PaymentStatus;
-  created_at: string;
-  paid_at: string | null;
-  order_id: string | null;
-  cnc_request_id: string | null;
-  orders: { number: string } | null;
-  cnc_requests: { number: string } | null;
-};
-
-function Kpi({ label, value, sub, tone }: { label: string; value: string; sub?: string; tone?: "danger" | "warning" }) {
-  return (
-    <div className="flex flex-col gap-1 rounded border p-4">
-      <span className="text-sm text-muted-foreground">{label}</span>
-      <span className={cn("font-display text-2xl font-bold", tone === "danger" && "text-danger", tone === "warning" && "text-warning")}>{value}</span>
-      {sub ? <span className="text-xs text-muted-foreground">{sub}</span> : null}
-    </div>
-  );
-}
+const STATUSES = Object.keys(PAYMENT_STATUS_LABEL) as PaymentStatus[];
+const PER_PAGE = 20;
 
 export default async function AdminFinancePage({ searchParams }: PageProps<"/admin/finance">) {
   await requireRole(["operator", "super_admin"]);
   const params = await searchParams;
   const range = resolveRange(params);
-  const ps = firstParam(params.pstatus);
-  const pstatus = PAYMENT_STATUSES.includes(ps as PaymentStatus) ? (ps as PaymentStatus) : undefined;
+  const label = rangeLabel(range);
+  const status = STATUSES.find((s) => s === firstParam(params.pstatus));
+  const page = Math.max(0, (Number.parseInt(firstParam(params.page) ?? "", 10) || 1) - 1);
 
-  const supabase = await createClient();
-  let pq = supabase
+  const db = await createClient();
+  let paymentsQuery = db
     .from("payments")
-    .select(
-      "id, provider, sender_invoice_no, invoice_id, provider_payment_id, amount, status, created_at, paid_at, order_id, cnc_request_id, orders(number), cnc_requests(number)",
-      { count: "exact" },
-    )
+    .select("id, provider, sender_invoice_no, invoice_id, provider_payment_id, amount, status, created_at, paid_at, order_id, cnc_request_id, orders(number), cnc_requests(number)", {
+      count: "exact",
+    })
     .gte("created_at", range.start.toISOString())
     .lt("created_at", range.end.toISOString())
     .order("created_at", { ascending: false })
-    .limit(PAYMENTS_LIMIT);
-  if (pstatus) pq = pq.eq("status", pstatus);
+    .range(page * PER_PAGE, (page + 1) * PER_PAGE - 1);
+  if (status) paymentsQuery = paymentsQuery.eq("status", status);
 
   const [summary, daily, payments, profit, monthly] = await Promise.all([
-    getFinanceSummary(supabase, range),
-    getSalesByDay(supabase, range),
-    pq,
-    getProfitSummary(supabase, range),
-    getProfitByMonth(supabase, 12),
+    getFinanceSummary(db, range),
+    getSalesByDay(db, range),
+    paymentsQuery,
+    getProfitSummary(db, range),
+    getProfitByMonth(db, 12),
   ]);
   const s = summary.data;
-  const paymentRows = (payments.data ?? []) as unknown as PaymentRow[];
-  const keep = { preset: range.preset, from: range.preset === "custom" ? range.from : undefined, to: range.preset === "custom" ? range.to : undefined };
-  const statusHref = (st?: PaymentStatus) => `/admin/finance?${new URLSearchParams(Object.entries({ ...keep, pstatus: st }).filter((e): e is [string, string] => Boolean(e[1]))).toString()}`;
+  const p = profit.data;
+  const costs = p ? p.cogs + p.operatingCosts : 0;
+  const custom = range.preset === "custom";
+  const period = { preset: custom ? "" : range.preset, from: custom ? range.from : "", to: custom ? range.to : "" };
+  const href = makeHref("/admin/finance", { ...period, pstatus: status });
+  const rows = (payments.data ?? []).map((r): PaymentRow => {
+    const order = r.orders as unknown as { number: string } | null;
+    const cnc = r.cnc_requests as unknown as { number: string } | null;
+    return {
+      id: r.id,
+      provider: r.provider,
+      invoiceNo: r.sender_invoice_no,
+      invoiceId: r.invoice_id,
+      transactionId: r.provider_payment_id,
+      amount: r.amount,
+      status: r.status,
+      createdAt: r.created_at,
+      paidAt: r.paid_at,
+      subject: r.order_id
+        ? { label: order?.number ?? "Захиалга", href: `/admin/orders/${r.order_id}` }
+        : r.cnc_request_id
+          ? { label: `CNC ${cnc?.number ?? ""}`.trim(), href: `/admin/cnc/${r.cnc_request_id}` }
+          : null,
+    };
+  });
+  leaveEmptyPage(page, rows, payments.error, href());
+  const series = daily.data ? salesSeries(daily.data) : null;
 
   return (
-    <div className="flex flex-col gap-6">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h1 className="text-3xl font-bold">Санхүү</h1>
-        <span className="text-sm text-muted-foreground">
-          {range.from.replaceAll("-", ".")} – {range.to.replaceAll("-", ".")} · Улаанбаатарын цагаар
-        </span>
-      </div>
-      <RangePicker basePath="/admin/finance" range={range} keep={{ pstatus }} />
+    <div className="space-y-6">
+      <PageHeader
+        title="Санхүү"
+        description={`${label}, борлуулалтаас ашиг хүртэл`}
+        actions={
+          <>
+            <Button asChild variant="secondary" size="sm">
+              <Link href="/admin/finance/costs">
+                <Wallet aria-hidden /> Зардал
+              </Link>
+            </Button>
+            <Button asChild variant="secondary" size="sm">
+              <Link href="/admin/finance/costs/unit">
+                <Calculator aria-hidden /> Барааны өртөг
+              </Link>
+            </Button>
+          </>
+        }
+      />
 
-      {summary.error ? <p className="rounded border border-danger p-4 text-danger">{summary.error}</p> : null}
-      {s ? (
-          <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-label="Үзүүлэлт">
-            <Kpi label="Цэвэр борлуулалт" value={formatMNT(s.netSales)} sub="Барааны дүн + хүргэлт − оноо" />
-            <Kpi label="Нийт борлуулалт (бараа)" value={formatMNT(s.grossSales)} sub="Төлөгдсөн захиалгын барааны дүн" />
-            <Kpi label="Хүргэлтийн төлбөр" value={formatMNT(s.deliveryFees)} />
-            <Kpi label="Онооны хөнгөлөлт" value={formatMNT(s.pointsDiscounts)} sub="1 оноо = 1₮" />
-            <Kpi label="Захиалгын тоо" value={String(s.orderCount)} sub="Төлөгдсөн, цуцлагдаагүй" />
-            <Kpi label="Дундаж захиалга (AOV)" value={formatMNT(s.aov)} />
-            <Kpi label="CNC орлого" value={formatMNT(s.cncPaidRevenue)} sub={`${s.cncPaidCount} төлбөр`} />
-            <Kpi label="Нийт орлого (захиалга + CNC)" value={formatMNT(s.netSales + s.cncPaidRevenue)} />
-            <Kpi label="Төлөгдөөд цуцлагдсан" value={formatMNT(s.cancelledPaidAmount)} sub={`${s.cancelledPaidCount} захиалга · буцаан олгох`} tone={s.cancelledPaidAmount ? "danger" : undefined} />
-            <Kpi label="Буцаалт" value={formatMNT(s.returnedAmount)} sub={`${s.returnedCount} захиалга`} tone={s.returnedAmount ? "danger" : undefined} />
-            <Kpi label="Төлбөр хүлээж буй" value={formatMNT(s.pendingPaymentAmount)} sub={`${s.pendingPaymentCount} захиалга`} tone={s.pendingPaymentAmount ? "warning" : undefined} />
-            <Kpi label="Төлөгдөөгүй цуцлагдсан" value={String(s.cancelledUnpaidCount)} sub="Хугацаа дууссан / цуцалсан" />
-          </section>
-      ) : null}
+      <Card className="p-3">
+        <DateRangeFilter
+          basePath="/admin/finance"
+          param="preset"
+          params={{ pstatus: status }}
+          presets={RANGE_PRESETS}
+          active={custom ? "" : range.preset}
+          from={range.from}
+          to={range.to}
+        />
+      </Card>
 
-      <ProfitSection profit={profit} monthly={monthly} />
+      {!s ? (
+        <Card className="p-5 text-sm text-danger" role="alert">
+          {summary.error}
+        </Card>
+      ) : (
+        <>
+          <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+            <Stat value={formatMNT(s.netSales)} label="Борлуулалт" className="p-4 sm:p-5" />
+            <Stat value={formatMNT(s.netSales + s.cncPaidRevenue)} label="Орлого (CNC орсон)" className="p-4 sm:p-5" />
+            <Stat value={p ? formatMNT(costs) : "—"} label="Зардал" className="p-4 sm:p-5" />
+            <Stat value={p ? signedMNT(p.profit) : "—"} label="Ашиг" bad={!!p && p.profit < 0} className="p-4 sm:p-5" />
+          </div>
 
-      {daily.data ? (
-        <section className="flex flex-col gap-3 rounded border p-4">
-          <h2 className="text-lg font-semibold">Өдрийн цэвэр борлуулалт</h2>
-          <BarChart
-            ariaLabel="Өдрийн цэвэр борлуулалт"
-            data={daily.data.map((d) => ({
-              key: d.day,
-              label: d.day.slice(5).replace("-", "."),
-              value: d.netSales,
-              detail: `${d.orderCount} захиалга${d.cncRevenue ? ` · CNC ${formatMNT(d.cncRevenue)}` : ""}`,
-            }))}
-          />
-          <details>
-            <summary className="cursor-pointer text-sm text-muted-foreground">Хүснэгтээр харах</summary>
-            <div className="mt-2 max-h-80 overflow-auto rounded border">
-              <table className="w-full text-sm">
-                <thead className="sticky top-0 bg-muted text-left">
-                  <tr>{["Өдөр", "Захиалга", "Цэвэр борлуулалт", "CNC"].map((h) => <th key={h} className="px-4 py-2 font-semibold">{h}</th>)}</tr>
-                </thead>
-                <tbody className="divide-y">
-                  {daily.data.map((d) => (
-                    <tr key={d.day}>
-                      <td className="px-4 py-2">{d.day.replaceAll("-", ".")}</td>
-                      <td className="px-4 py-2">{d.orderCount}</td>
-                      <td className="px-4 py-2">{formatMNT(d.netSales)}</td>
-                      <td className="px-4 py-2">{formatMNT(d.cncRevenue)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+          {p && p.itemsQty > p.itemsQtyCosted ? (
+            <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-warning/10 p-4 text-sm">
+              <p>
+                <span className="font-medium">Өртөггүй зарагдсан бараа {p.itemsQty - p.itemsQtyCosted} ширхэг.</span>{" "}
+                <span className="text-muted-foreground">Барааны өртөг дутуу тул ашиг хэт өндөр гарсан байж болно.</span>
+              </p>
+              <Button asChild variant="secondary" size="sm">
+                <Link href="/admin/finance/costs/unit?missing=1">Өртгийг нь оруулах</Link>
+              </Button>
             </div>
-          </details>
-        </section>
+          ) : null}
+
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+            <Card className="space-y-3 p-5">
+              <h2 className="font-medium">Ашиг-алдагдлын задаргаа</h2>
+              <FinanceLines summary={s} profit={p} caption={`Ашиг-алдагдал, ${label}`} />
+            </Card>
+            <div className="space-y-6">
+              {p ? (
+                <Card className="space-y-4 p-5">
+                  <h2 className="font-medium">Зардлын бүтэц</h2>
+                  <CostGroup
+                    title="Барааны өртөг"
+                    total={p.cogs}
+                    rows={[{ label: "Борлуулсан барааны өртөг", detail: `${p.itemsQtyCosted}/${p.itemsQty} ширхгийнх нь мэдэгдэж байгаа`, value: formatMNT(p.cogs) }]}
+                  />
+                  <CostGroup
+                    title="Үйл ажиллагааны зардал"
+                    total={p.operatingCosts}
+                    rows={
+                      p.costsByCategory.length
+                        ? p.costsByCategory.map((c) => ({ label: `${c.name} (${c.count})`, value: formatMNT(c.amount) }))
+                        : [{ label: "Энэ хугацаанд зардал бүртгээгүй байна.", value: "" }]
+                    }
+                  />
+                </Card>
+              ) : null}
+              <Card className="space-y-3 p-5">
+                <h2 className="font-medium">Захиалга ба буцаалт</h2>
+                <FigureRows
+                  rows={[
+                    { label: "Төлсөн захиалга", value: s.orderCount },
+                    { label: "Дундаж захиалга", value: formatMNT(s.aov) },
+                    { label: "CNC төлбөр", value: s.cncPaidCount },
+                    { label: `Төлбөр хүлээж буй (${s.pendingPaymentCount})`, value: formatMNT(s.pendingPaymentAmount), tone: s.pendingPaymentAmount ? "warning" : undefined },
+                    { label: `Төлөгдөөд цуцлагдсан (${s.cancelledPaidCount})`, value: formatMNT(s.cancelledPaidAmount), tone: s.cancelledPaidAmount ? "danger" : undefined },
+                    { label: `Буцаалт (${s.returnedCount})`, value: formatMNT(s.returnedAmount), tone: s.returnedAmount ? "danger" : undefined },
+                    { label: "Төлөгдөөгүй цуцлагдсан", value: s.cancelledUnpaidCount },
+                  ]}
+                />
+              </Card>
+            </div>
+          </div>
+        </>
+      )}
+      {(profit.error ?? monthly.error) ? (
+        <Card className="p-5 text-sm text-danger" role="alert">
+          {profit.error ?? monthly.error}
+        </Card>
       ) : null}
 
-      <section className="flex flex-col gap-3">
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h2 className="text-lg font-semibold">Төлбөрүүд</h2>
-          <span className="text-sm text-muted-foreground">
-            {payments.count ?? paymentRows.length} төлбөр{(payments.count ?? 0) > PAYMENTS_LIMIT ? ` · сүүлийн ${PAYMENTS_LIMIT}-г харуулж байна` : ""}
-          </span>
-        </div>
-        <nav className="flex flex-wrap gap-2" aria-label="Төлбөрийн төлөв">
-          {[undefined, ...PAYMENT_STATUSES].map((st) => (
-            <Link key={st ?? "all"} href={statusHref(st)} className={cn("rounded-full border px-3 py-1.5 text-sm", pstatus === st ? "border-foreground bg-foreground text-background" : "border-border-strong")}>
-              {st ? PAYMENT_STATUS_LABEL[st] : "Бүгд"}
+      {series ? (
+        <Card className="p-5">
+          <div className="mb-4 flex items-center justify-between gap-3">
+            <h2 className="font-medium">{series.by === "month" ? "Сар бүрийн борлуулалт" : "Өдөр бүрийн борлуулалт"}</h2>
+            <Link href={`/admin/reports?${rangeQuery(range)}`} className="-my-2 flex min-h-11 items-center gap-1 text-sm underline-offset-4 hover:underline md:min-h-9">
+              Тайлан <ArrowRight className="size-3.5" aria-hidden />
             </Link>
-          ))}
-        </nav>
-        {payments.error ? <p className="text-danger">Төлбөр ачаалахад алдаа гарлаа.</p> : null}
-        <div className="overflow-x-auto rounded border">
-          <table className="w-full text-sm">
-            <thead className="bg-muted text-left">
-              <tr>{["Огноо", "Холбоос", "Дүн", "Төлөв", "Төлсөн", "Provider", "Invoice", "Гүйлгээ ID"].map((h) => <th key={h} className="whitespace-nowrap px-4 py-3 font-semibold">{h}</th>)}</tr>
-            </thead>
-            <tbody className="divide-y">
-              {paymentRows.map((p) => (
-                <tr key={p.id} className="hover:bg-muted/50">
-                  <td className="whitespace-nowrap px-4 py-3">{formatDateTime(p.created_at)}</td>
-                  <td className="whitespace-nowrap px-4 py-3">
-                    {p.order_id ? (
-                      <Link href={`/admin/orders/${p.order_id}`} className="font-semibold hover:underline">{p.orders?.number ?? "Захиалга"}</Link>
-                    ) : p.cnc_request_id ? (
-                      <Link href={`/admin/cnc/${p.cnc_request_id}`} className="font-semibold hover:underline">CNC {p.cnc_requests?.number ?? ""}</Link>
-                    ) : "—"}
-                  </td>
-                  <td className="whitespace-nowrap px-4 py-3">{formatMNT(p.amount)}</td>
-                  <td className="px-4 py-3"><Badge tone={PAYMENT_STATUS_TONE[p.status]}>{PAYMENT_STATUS_LABEL[p.status] ?? p.status}</Badge></td>
-                  <td className="whitespace-nowrap px-4 py-3">{p.paid_at ? formatDateTime(p.paid_at) : "—"}</td>
-                  <td className="px-4 py-3">{p.provider}</td>
-                  <td className="px-4 py-3 font-mono text-xs">
-                    {p.sender_invoice_no}
-                    {p.invoice_id ? <div className="text-muted-foreground">{p.invoice_id}</div> : null}
-                  </td>
-                  <td className="px-4 py-3 font-mono text-xs">{p.provider_payment_id ?? "—"}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          {!paymentRows.length ? <p className="p-6 text-center text-muted-foreground">Төлбөр алга</p> : null}
-        </div>
+          </div>
+          <SalesChart {...series} />
+        </Card>
+      ) : null}
+
+      {monthly.data ? (
+        <Card className="space-y-3 p-5">
+          <h2 className="font-medium">
+            Сүүлийн сарууд <span className="text-xs font-normal text-muted-foreground">(12 сар хүртэл)</span>
+          </h2>
+          <MonthsTable months={monthly.data} />
+        </Card>
+      ) : null}
+
+      <section className="space-y-3">
+        <h2 className="font-medium">Төлбөрүүд</h2>
+        <ScrollRow label="Төлбөрийн төлвөөр шүүх" className="-mx-4 px-4 md:mx-0 md:px-0">
+          <div className="flex w-max gap-1.5">
+            <FilterChip label="Бүгд" href={href({ pstatus: "" })} active={!status} />
+            {STATUSES.map((st) => (
+              <FilterChip key={st} label={PAYMENT_STATUS_LABEL[st]} href={href({ pstatus: st })} active={status === st} />
+            ))}
+          </div>
+        </ScrollRow>
+        {payments.error ? (
+          <Card className="p-5 text-sm text-danger" role="alert">
+            Төлбөр ачаалахад алдаа гарлаа.
+          </Card>
+        ) : rows.length === 0 ? (
+          <EmptyState icon={Receipt} size="sm" title={status ? "Ийм төлөвтэй төлбөр алга" : "Төлбөр алга"} description="Өөр хугацаа эсвэл төлөв сонгоод үзнэ үү." />
+        ) : (
+          <>
+            <PaymentsTable rows={rows} />
+            <Pager page={page} perPage={PER_PAGE} total={payments.count ?? rows.length} href={(to) => href({ page: to > 0 ? String(to + 1) : "" })} scroll={false} />
+          </>
+        )}
       </section>
+    </div>
+  );
+}
+
+function CostGroup({ title, total, rows }: { title: string; total: number; rows: React.ComponentProps<typeof FigureRows>["rows"] }) {
+  return (
+    <div className="space-y-2">
+      <div className="flex items-baseline justify-between gap-3">
+        <h3 className="text-sm font-medium">{title}</h3>
+        <span className="font-semibold tabular-nums">{formatMNT(total)}</span>
+      </div>
+      <FigureRows rows={rows} className="space-y-1" />
     </div>
   );
 }

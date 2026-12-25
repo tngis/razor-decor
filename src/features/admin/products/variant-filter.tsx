@@ -1,7 +1,7 @@
 "use client";
 
 import { Search } from "lucide-react";
-import { Input } from "@/components/ui/input";
+import { Input } from "@/features/admin/ui/input";
 import { cn } from "@/lib/utils";
 import { available, stockState, type RowVariant, type StockState } from "./stock";
 
@@ -78,9 +78,9 @@ export function VariantFilter({
           <Input
             value={value.q}
             onChange={(e) => onChange({ ...value, q: e.target.value })}
-            placeholder="SKU, variant-аар хайх"
-            aria-label="Variant хайх"
-            className="h-10 pl-9 text-sm"
+            placeholder="SKU, хувилбараар хайх"
+            aria-label="Хувилбар хайх"
+            className="pl-9"
           />
         </div>
       ) : null}
@@ -129,7 +129,7 @@ function ChipRow({
 }) {
   return (
     <div role="group" aria-label={label} className="flex flex-wrap items-center gap-1.5">
-      <span className="mr-1 text-[11px] font-semibold uppercase tracking-[0.15em] text-muted-foreground">{label}</span>
+      <span className="mr-1 text-xs text-muted-foreground">{label}</span>
       {chips.map((c) => {
         const on = c.key === selected;
         return (
@@ -139,8 +139,8 @@ function ChipRow({
             aria-pressed={on}
             onClick={() => onSelect(c.key)}
             className={cn(
-              "min-h-8 rounded-full border px-3 text-xs font-medium transition-colors",
-              on ? "border-foreground bg-foreground text-background" : "border-border-strong hover:bg-muted",
+              "min-h-9 rounded-full px-3 text-xs font-medium transition-colors md:min-h-8",
+              on ? "bg-cta text-cta-foreground" : "bg-secondary text-muted-foreground hover:text-foreground",
             )}
           >
             {c.label}

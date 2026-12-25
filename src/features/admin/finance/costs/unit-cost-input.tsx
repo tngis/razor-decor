@@ -1,53 +1,52 @@
 "use client";
 
-import { Check } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { Input } from "@/features/admin/ui/input";
+import { offline } from "@/features/admin/ui/offline";
+import { cn } from "@/lib/utils";
 import { setUnitCost } from "./actions";
 
-/** Inline unit-cost editor. Empty clears the cost (the variant then counts as "unknown"). */
-export function UnitCostInput({ variantId, value, label }: { variantId: string; value: number | null; label: string }) {
+/** What one piece costs to make, saved on leaving the field or on Enter. Empty means «not known». */
+export function UnitCostInput({ variantId, value, label, className }: { variantId: string; value: number | null; label: string; className?: string }) {
   const router = useRouter();
-  const initial = value === null ? "" : String(value);
-  const [text, setText] = useState(initial);
-  const [saved, setSaved] = useState(initial);
+  const [text, setText] = useState(value === null ? "" : String(value));
+  const [saved, setSaved] = useState(text);
   const [pending, start] = useTransition();
-  const dirty = text !== saved;
 
   function save() {
-    if (!dirty || pending) return;
-    const costPrice = text === "" ? null : Number(text);
+    if (text === saved || pending) return;
     start(async () => {
-      const r = await setUnitCost({ variantId, costPrice });
+      const r = await setUnitCost({ variantId, costPrice: text === "" ? null : Number(text) }).catch(offline);
       if ("error" in r) return void toast.error(r.error);
       setSaved(text);
+      toast.success(text === "" ? "Өртөг арилгалаа." : "Өртөг хадгалагдлаа.");
       router.refresh();
     });
   }
 
   return (
-    <form
-      className="flex items-center gap-1"
-      onSubmit={(e) => {
-        e.preventDefault();
-        save();
-      }}
-    >
+    <span className={cn("relative block", className)}>
       <Input
-        aria-label={`${label} өртөг`}
+        aria-label={`${label}: өртөг`}
+        aria-busy={pending}
         inputMode="numeric"
+        maxLength={10}
+        placeholder="Өртөггүй"
         value={text}
-        onChange={(e) => setText(e.target.value.replace(/[^\d]/g, ""))}
+        onChange={(e) => setText(e.target.value.replace(/\D/g, ""))}
         onBlur={save}
-        placeholder="—"
-        className="h-9 w-32 text-right text-sm"
+        onKeyDown={(e) => {
+          if (e.key === "Enter") save();
+          if (e.key === "Escape") setText(saved);
+        }}
+        className="h-11 pr-8 text-right tabular-nums md:h-9"
       />
-      <Button type="submit" variant="ghost" size="sm" aria-label="Хадгалах" disabled={!dirty || pending} className={dirty ? "" : "invisible"}>
-        <Check />
-      </Button>
-    </form>
+      <span aria-hidden className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">
+        {pending ? <Loader2 className="size-3.5 animate-spin" /> : "₮"}
+      </span>
+    </span>
   );
 }

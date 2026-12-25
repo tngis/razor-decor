@@ -7,7 +7,7 @@ const LiquidMetalContext = createContext(false);
 
 /**
  * Turns the liquid metal on for everything inside: the shop and the sign-in
- * pages. The admin has no provider, so its many buttons stay plain silver.
+ * pages. The admin has no provider and its own flat buttons.
  */
 export function LiquidMetalProvider({ children }: { children: React.ReactNode }) {
   return <LiquidMetalContext value>{children}</LiquidMetalContext>;

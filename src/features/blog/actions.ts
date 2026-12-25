@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { fromUbInput } from "@/features/admin/content/schemas";
+import { fromUbInput, toUbInput } from "@/features/admin/content/schemas";
 import { requireRole } from "@/lib/auth";
 import { sanitizeRichText } from "@/lib/sanitize";
 import { createClient } from "@/lib/supabase/server";
@@ -14,13 +14,21 @@ const idSchema = z.guid();
 const firstIssue = (e: z.ZodError) => e.issues[0]?.message ?? "Буруу утга";
 const STORAGE_PREFIX = "/storage/v1/object/public/product-images/";
 
-function revalidateBlog(...slugs: (string | null | undefined)[]) {
+/** Every article, not only the one that changed: each shows the newest of the others under its text. */
+function revalidateBlog() {
   revalidatePath("/blog");
-  for (const s of new Set(slugs)) if (s) revalidatePath(`/blog/${s}`);
+  revalidatePath("/(shop)/blog/[slug]", "page");
   revalidatePath("/admin/blog");
 }
 
-export async function saveBlogPost(input: unknown): Promise<{ ok: true; id: string; slug: string } | { error: string }> {
+type Saved = {
+  ok: true;
+  id: string;
+  /** As the form holds it: a post published without a date has got one. */
+  publishedAt: string;
+};
+
+export async function saveBlogPost(input: unknown): Promise<Saved | { error: string; field?: "slug" }> {
   const profile = await requireRole(["operator", "super_admin"]);
   const parsed = blogPostSchema.safeParse(input);
   if (!parsed.success) return { error: firstIssue(parsed.error) };
@@ -43,16 +51,17 @@ export async function saveBlogPost(input: unknown): Promise<{ ok: true; id: stri
   };
 
   const supabase = await createClient();
-  const dupMessage = (e: { code?: string; message: string }) => (e.code === "23505" ? "Энэ slug өөр нийтлэлд ашиглагдсан байна" : e.message);
+  const saved = (id: string): Saved => ({ ok: true, id, publishedAt: toUbInput(publishedAt) });
+  const failed = (e: { code?: string; message: string }) =>
+    e.code === "23505" ? { error: "Энэ хаяг өөр нийтлэлд ашиглагдсан байна", field: "slug" as const } : { error: e.message };
 
   if (v.id) {
-    const { data: prev } = await supabase.from("blog_posts").select("slug").eq("id", v.id).maybeSingle();
-    if (!prev) return { error: "Нийтлэл олдсонгүй" };
-    const { error } = await supabase.from("blog_posts").update(row).eq("id", v.id);
-    if (error) return { error: dupMessage(error) };
-    revalidateBlog(prev.slug as string, row.slug);
+    const { data: found, error } = await supabase.from("blog_posts").update(row).eq("id", v.id).select("id").maybeSingle();
+    if (error) return failed(error);
+    if (!found) return { error: "Нийтлэл олдсонгүй" };
+    revalidateBlog();
     revalidatePath(`/admin/blog/${v.id}`);
-    return { ok: true, id: v.id, slug: row.slug };
+    return saved(v.id);
   }
 
   const { data, error } = await supabase
@@ -60,9 +69,9 @@ export async function saveBlogPost(input: unknown): Promise<{ ok: true; id: stri
     .insert({ ...row, author_id: profile.id })
     .select("id")
     .single();
-  if (error || !data) return { error: error ? dupMessage(error) : "Хадгалж чадсангүй" };
-  revalidateBlog(row.slug);
-  return { ok: true, id: data.id as string, slug: row.slug };
+  if (error || !data) return error ? failed(error) : { error: "Хадгалж чадсангүй" };
+  revalidateBlog();
+  return saved(data.id as string);
 }
 
 export async function setBlogPostStatus(id: string, status: unknown): Promise<Result> {
@@ -70,13 +79,13 @@ export async function setBlogPostStatus(id: string, status: unknown): Promise<Re
   const s = blogStatusSchema.safeParse(status);
   if (!idSchema.safeParse(id).success || !s.success) return { error: "Буруу утга" };
   const supabase = await createClient();
-  const { data: prev } = await supabase.from("blog_posts").select("slug, published_at").eq("id", id).maybeSingle();
+  const { data: prev } = await supabase.from("blog_posts").select("published_at").eq("id", id).maybeSingle();
   if (!prev) return { error: "Нийтлэл олдсонгүй" };
   const patch: { status: string; published_at?: string } = { status: s.data };
   if (s.data === "published" && !prev.published_at) patch.published_at = new Date().toISOString();
   const { error } = await supabase.from("blog_posts").update(patch).eq("id", id);
   if (error) return { error: error.message };
-  revalidateBlog(prev.slug as string);
+  revalidateBlog();
   return { ok: true };
 }
 
@@ -84,7 +93,7 @@ export async function deleteBlogPost(id: string): Promise<Result> {
   await requireRole(["operator", "super_admin"]);
   if (!idSchema.safeParse(id).success) return { error: "Буруу ID" };
   const supabase = await createClient();
-  const { data, error } = await supabase.from("blog_posts").delete().eq("id", id).select("slug, cover_url").maybeSingle();
+  const { data, error } = await supabase.from("blog_posts").delete().eq("id", id).select("cover_url").maybeSingle();
   if (error) return { error: error.message };
   // Remove the uploaded cover if it was ours and nothing else uses it (best effort).
   const url = (data?.cover_url as string | null) ?? "";
@@ -96,6 +105,6 @@ export async function deleteBlogPost(id: string): Promise<Result> {
       if (!count) await supabase.storage.from("product-images").remove([path]);
     }
   }
-  revalidateBlog(data?.slug as string | undefined);
+  revalidateBlog();
   return { ok: true };
 }

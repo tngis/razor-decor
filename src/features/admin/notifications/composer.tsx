@@ -1,197 +1,144 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { Megaphone, Plus, Send } from "lucide-react";
+import { useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
-import { Field, Input, Textarea } from "@/components/ui/input";
-import { cn } from "@/lib/utils";
+import { Button } from "@/features/admin/ui/button";
+import { useConfirm } from "@/features/admin/ui/confirm";
+import { FormDrawer, useDrawer } from "@/features/admin/ui/form-parts";
+import { Field, Input, Textarea } from "@/features/admin/ui/input";
+import { offline, unsure } from "@/features/admin/ui/offline";
+import { Select } from "@/features/admin/ui/select";
 import { previewAnnouncement, sendAnnouncement } from "./actions";
 import { AUDIENCE_OPTIONS, announcementSchema, describeAudience, type Audience } from "./schema";
 
-type Preview = { id: string; count: number };
+type FieldName = "title" | "body" | "href" | "audience" | "days";
 
-export function AnnouncementComposer() {
+export function NewAnnouncementButton() {
+  const drawer = useDrawer();
+  return (
+    <>
+      <Button size="sm" onClick={() => drawer.show()}>
+        <Plus aria-hidden /> Шинэ мэдэгдэл
+      </Button>
+      {drawer.key ? <AnnouncementDrawer key={drawer.key} open={drawer.open} onClose={drawer.hide} /> : null}
+    </>
+  );
+}
+
+function AnnouncementDrawer({ open, onClose }: { open: boolean; onClose: () => void }) {
+  // One per opened form: the server refuses the second of two sends with the same.
+  const [id] = useState(() => crypto.randomUUID());
   const [type, setType] = useState<Audience["type"]>("all");
-  const [days, setDays] = useState(30);
-  const [title, setTitle] = useState("");
-  const [body, setBody] = useState("");
-  const [href, setHref] = useState("");
-  const [preview, setPreview] = useState<Preview | null>(null);
-  const [checked, setChecked] = useState(false);
+  const [v, setV] = useState({ title: "", body: "", href: "", days: "30" });
+  const [errors, setErrors] = useState<Partial<Record<FieldName, string>>>({});
   const [counting, startCount] = useTransition();
   const [sending, startSend] = useTransition();
-
-  const audience: Audience = type === "recent" ? { type, days } : { type };
-  const validation = announcementSchema.safeParse({ title, body, href, audience });
-  const fieldError = (path: string) =>
-    validation.success || !(path === "title" ? title : path === "body" ? body : href) ? undefined : validation.error.issues.find((i) => i.path[0] === path)?.message;
+  const [confirm, confirmDialog] = useConfirm();
+  const form = useRef<HTMLFormElement>(null);
   const busy = counting || sending;
 
-  /** Any edit invalidates the confirmation step. */
-  function reset() {
-    setPreview(null);
-    setChecked(false);
-  }
+  const field = (name: Exclude<FieldName, "audience">) => ({
+    id: `an-${name}`,
+    value: v[name],
+    "aria-invalid": !!errors[name],
+    onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+      const value = name === "days" ? e.target.value.replace(/\D/g, "") : e.target.value;
+      setV((s) => ({ ...s, [name]: value }));
+      setErrors((s) => ({ ...s, [name]: undefined, ...(name === "days" && { audience: undefined }) }));
+    },
+  });
 
-  function count() {
-    if (!validation.success) {
-      toast.error(validation.error.issues[0]?.message ?? "Буруу өгөгдөл");
+  function submit(e: React.FormEvent) {
+    e.preventDefault();
+    if (busy) return;
+    const audience: Audience = type === "recent" ? { type, days: Number(v.days) } : { type };
+    const parsed = announcementSchema.safeParse({ title: v.title, body: v.body, href: v.href, audience });
+    if (!parsed.success) {
+      const next: typeof errors = {};
+      for (const issue of parsed.error.issues) {
+        if (issue.path[0] === "audience") next.days ??= "1–3650 хоног";
+        else next[issue.path[0] as FieldName] ??= issue.message;
+      }
+      setErrors(next);
+      form.current?.querySelector<HTMLElement>(`#an-${Object.keys(next)[0]}`)?.focus();
       return;
     }
     startCount(async () => {
-      const r = await previewAnnouncement(audience);
-      if ("error" in r) {
-        toast.error(r.error);
-        return;
-      }
-      setPreview({ id: crypto.randomUUID(), count: r.count });
+      const r = await previewAnnouncement(audience).catch(offline);
+      if ("error" in r) return void toast.error(r.error);
+      if (!r.count) return setErrors({ audience: "Энд хамаарах харилцагч алга." });
+      void askAndSend(audience, r.count);
     });
   }
 
-  function send() {
-    if (!preview || !checked) return;
+  async function askAndSend(audience: Audience, count: number) {
+    const ok = await confirm({
+      title: `${count} харилцагчид одоо илгээх үү?`,
+      description: `${describeAudience(audience)}. Илгээсний дараа засах, буцаах боломжгүй.`,
+      confirmLabel: "Илгээх",
+    });
+    if (!ok) return;
     startSend(async () => {
-      const r = await sendAnnouncement({ id: preview.id, title, body, href, audience, expectedCount: preview.count, confirmed: true });
-      if ("error" in r) {
-        toast.error(r.error);
-        reset();
-        return;
-      }
-      toast.success(`${r.sent} харилцагчид мэдэгдэл илгээлээ`);
-      reset();
-      setTitle("");
-      setBody("");
-      setHref("");
+      const r = await sendAnnouncement({ id, title: v.title, body: v.body, href: v.href, audience, expectedCount: count, confirmed: true }).catch(unsure);
+      if ("error" in r) return void toast.error(r.error);
+      toast.success(`${r.sent} харилцагчид мэдэгдэл илгээлээ.`);
+      onClose();
     });
   }
 
   return (
-    <section className="flex flex-col gap-5 rounded border p-5">
-      <h2 className="text-lg font-semibold">Шинэ сайт доторх мэдэгдэл</h2>
+    <FormDrawer
+      open={open}
+      dirty={!sending && !!(v.title || v.body || v.href)}
+      onClose={() => (sending ? toast.info("Илгээж байна. Дуусмагц өөрөө хаагдана.") : onClose())}
+      title="Шинэ мэдэгдэл"
+      description="Харилцагчийн толгойн хонх болон «Миний булан → Мэдэгдэл» хэсэгт очно."
+      footer={
+        <Button type="submit" form="announcement-form" loading={busy}>
+          <Send aria-hidden /> Илгээх
+        </Button>
+      }
+    >
+      {confirmDialog}
+      <form id="announcement-form" ref={form} onSubmit={submit} noValidate className="space-y-6">
+        <section aria-label="Урьдчилан харах" className="flex gap-3 rounded-xl bg-page p-4">
+          <Megaphone className="mt-0.5 size-5 shrink-0 text-muted-foreground" aria-hidden />
+          <div className="min-w-0 space-y-1 text-sm">
+            <p className="font-medium wrap-anywhere">{v.title.trim() || "Гарчиг энд харагдана"}</p>
+            {v.body.trim() ? <p className="whitespace-pre-line text-muted-foreground wrap-anywhere">{v.body.trim()}</p> : null}
+            <p className="text-xs text-muted-foreground">Дөнгөж сая</p>
+          </div>
+        </section>
 
-      <fieldset className="flex flex-col gap-2" disabled={busy}>
-        <legend className="mb-1 text-sm font-semibold">Хүлээн авагч</legend>
-        <div className="grid gap-2 sm:grid-cols-2">
-          {AUDIENCE_OPTIONS.map((o) => (
-            <label key={o.type} className={cn("flex cursor-pointer gap-3 rounded border p-3", type === o.type ? "border-foreground" : "border-border-strong")}>
-              <input
-                type="radio"
-                name="audience"
-                value={o.type}
-                checked={type === o.type}
-                onChange={() => {
-                  setType(o.type);
-                  reset();
-                }}
-                className="mt-1"
-              />
-              <span className="flex flex-col">
-                <span className="font-semibold">{o.label}</span>
-                <span className="text-xs text-muted-foreground">{o.hint}</span>
-              </span>
-            </label>
-          ))}
-        </div>
-        {type === "recent" ? (
-          <Field label="Хоног" htmlFor="an-days" className="max-w-40">
-            <Input
-              id="an-days"
-              type="number"
-              min={1}
-              max={3650}
-              value={days}
-              onChange={(e) => {
-                setDays(Math.min(3650, Math.max(1, Number(e.target.value) || 1)));
-                reset();
+        <fieldset disabled={busy} className="space-y-4">
+          <Field label="Гарчиг" htmlFor="an-title" error={errors.title} hint={`${v.title.trim().length}/120`}>
+            <Input {...field("title")} maxLength={120} placeholder="Жишээ: Шинэ жилийн хямдрал эхэллээ" />
+          </Field>
+          <Field label="Текст" htmlFor="an-body" error={errors.body} hint={`${v.body.trim().length}/1000 · заавал биш`}>
+            <Textarea {...field("body")} rows={4} maxLength={1000} />
+          </Field>
+          <Field label="Холбоос" htmlFor="an-href" error={errors.href} hint="Дарахад шилжих газар: «/products» гэх мэт зам эсвэл https:// хаяг. Хоосон бол хаашаа ч шилжихгүй.">
+            <Input {...field("href")} maxLength={500} placeholder="/products" />
+          </Field>
+          <Field label="Хүлээн авагч" htmlFor="an-audience" hint={AUDIENCE_OPTIONS.find((o) => o.type === type)?.hint} error={errors.audience}>
+            <Select
+              id="an-audience"
+              value={type}
+              onValueChange={(t) => {
+                setType(t as Audience["type"]);
+                setErrors((s) => ({ ...s, audience: undefined, days: undefined }));
               }}
+              options={AUDIENCE_OPTIONS.map((o) => ({ value: o.type, label: o.label }))}
             />
           </Field>
-        ) : null}
-      </fieldset>
-
-      <Field label="Гарчиг" htmlFor="an-title" error={fieldError("title")} hint={`${title.trim().length}/120`}>
-        <Input
-          id="an-title"
-          value={title}
-          maxLength={120}
-          disabled={busy}
-          placeholder="Жишээ: Шинэ жилийн хямдрал эхэллээ"
-          onChange={(e) => {
-            setTitle(e.target.value);
-            reset();
-          }}
-        />
-      </Field>
-      <Field label="Агуулга (заавал биш)" htmlFor="an-body" error={fieldError("body")} hint={`${body.trim().length}/1000`}>
-        <Textarea
-          id="an-body"
-          rows={4}
-          value={body}
-          maxLength={1000}
-          disabled={busy}
-          onChange={(e) => {
-            setBody(e.target.value);
-            reset();
-          }}
-        />
-      </Field>
-      <Field label="Холбоос (заавал биш)" htmlFor="an-href" error={fieldError("href")} hint="Сайтын зам (/products/...) эсвэл https:// холбоос">
-        <Input
-          id="an-href"
-          value={href}
-          maxLength={500}
-          disabled={busy}
-          placeholder="/products"
-          onChange={(e) => {
-            setHref(e.target.value);
-            reset();
-          }}
-        />
-      </Field>
-
-      {!preview ? (
-        <div>
-          <Button onClick={count} disabled={busy || !validation.success}>
-            {counting ? "Тоолж байна…" : "Хүлээн авагч тоолох"}
-          </Button>
-        </div>
-      ) : (
-        <div className="flex flex-col gap-4 rounded border border-foreground p-4">
-          <h3 className="font-semibold">Баталгаажуулах</h3>
-          <dl className="grid gap-x-6 gap-y-1 text-sm sm:grid-cols-[max-content_1fr]">
-            <dt className="text-muted-foreground">Сегмент</dt>
-            <dd>{describeAudience(audience)}</dd>
-            <dt className="text-muted-foreground">Хүлээн авагч</dt>
-            <dd className="font-semibold">{preview.count}</dd>
-            {href.trim() ? (
-              <>
-                <dt className="text-muted-foreground">Холбоос</dt>
-                <dd className="break-all">{href.trim()}</dd>
-              </>
-            ) : null}
-          </dl>
-          <div className="rounded bg-muted p-3 text-sm">
-            <p className="font-semibold">{title.trim()}</p>
-            {body.trim() ? <p className="mt-1 whitespace-pre-wrap text-muted-foreground">{body.trim()}</p> : null}
-          </div>
-          {preview.count === 0 ? (
-            <p className="text-sm text-danger">Хүлээн авагч алга.</p>
-          ) : (
-            <label className="flex items-start gap-2 text-sm">
-              <input type="checkbox" checked={checked} onChange={(e) => setChecked(e.target.checked)} disabled={sending} className="mt-0.5" />
-              <span>Би агуулга болон хүлээн авагчийг шалгасан. {preview.count} харилцагчид илгээхийг зөвшөөрч байна (буцаах боломжгүй).</span>
-            </label>
-          )}
-          <div className="flex flex-wrap gap-2">
-            <Button onClick={send} disabled={!checked || sending || preview.count === 0}>
-              {sending ? "Илгээж байна…" : `${preview.count} харилцагчид илгээх`}
-            </Button>
-            <Button variant="outline" onClick={reset} disabled={sending}>
-              Буцах
-            </Button>
-          </div>
-        </div>
-      )}
-    </section>
+          {type === "recent" ? (
+            <Field label="Хоног" htmlFor="an-days" error={errors.days}>
+              <Input {...field("days")} inputMode="numeric" maxLength={4} className="max-w-32 tabular-nums" />
+            </Field>
+          ) : null}
+        </fieldset>
+      </form>
+    </FormDrawer>
   );
 }

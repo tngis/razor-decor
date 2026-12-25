@@ -1,6 +1,9 @@
-import { FlagToggle } from "@/features/admin/flag-toggle";
+import { Flag } from "lucide-react";
+import { getProfileNames, profileName } from "@/features/admin/customers/queries";
+import { FlagList } from "@/features/admin/flag-list";
+import { EmptyState } from "@/features/admin/ui/empty-state";
+import { PageHeader } from "@/features/admin/ui/page-header";
 import { requireRole } from "@/lib/auth";
-import { formatDateTime } from "@/lib/format";
 import { createClient } from "@/lib/supabase/server";
 
 export const metadata = { title: "Feature flag" };
@@ -8,22 +11,19 @@ export const metadata = { title: "Feature flag" };
 export default async function FeatureFlagsPage() {
   await requireRole(["super_admin"]);
   const supabase = await createClient();
-  const { data } = await supabase.from("feature_flags").select("key, enabled, description, updated_at").order("key");
+  const { data } = await supabase.from("feature_flags").select("key, enabled, description, updated_at, updated_by").order("key");
+  const rows = data ?? [];
+  const names = await getProfileNames(rows.flatMap((r) => (r.updated_by ? [r.updated_by] : [])));
   return (
-    <div className="flex max-w-3xl flex-col gap-5">
-      <h1 className="text-3xl font-bold">Feature flag</h1>
-      <ul className="divide-y rounded border">
-        {(data ?? []).map((f) => (
-          <li key={f.key} className="flex items-center gap-4 p-4">
-            <div className="flex-1">
-              <p className="font-mono text-sm font-semibold">{f.key}</p>
-              <p className="text-sm text-muted-foreground">{f.description}</p>
-              <p className="text-xs text-muted-foreground">Шинэчилсэн: {formatDateTime(f.updated_at)}</p>
-            </div>
-            <FlagToggle flagKey={f.key} enabled={f.enabled} />
-          </li>
-        ))}
-      </ul>
+    <div className="space-y-6">
+      <PageHeader title="Feature flag" description="Дэлгүүрийн хэсгүүдийг бүх харилцагчид нээх, хаах унтраалга." />
+      {rows.length ? (
+        <FlagList
+          rows={rows.map((r) => ({ key: r.key, enabled: r.enabled, description: r.description, updatedAt: r.updated_at, updatedBy: profileName(names.get(r.updated_by ?? "")) }))}
+        />
+      ) : (
+        <EmptyState icon={Flag} title="Feature flag алга" />
+      )}
     </div>
   );
 }

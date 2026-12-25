@@ -74,25 +74,22 @@ export async function setHeroSlideActive(id: string, isActive: boolean): Promise
   return { ok: true };
 }
 
-export async function moveHeroSlide(id: string, direction: "up" | "down"): Promise<Result> {
+/** The first live slide is the card on the left, the others take turns on the right. */
+export async function reorderHeroSlides(ids: string[]): Promise<Result> {
   await requireRole(["operator", "super_admin"]);
-  if (!idSchema.safeParse(id).success || !["up", "down"].includes(direction)) return { error: "Буруу утга" };
+  const parsed = z.array(idSchema).max(500).safeParse(ids);
+  if (!parsed.success) return { error: "Буруу утга" };
   const supabase = await createClient();
   const { data, error } = await supabase.from("hero_slides").select("id, position").order("position").order("id");
   if (error || !data) return { error: error?.message ?? "Алдаа" };
-  const ids = data.map((r) => r.id as string);
-  const i = ids.indexOf(id);
-  const j = direction === "up" ? i - 1 : i + 1;
-  if (i < 0 || j < 0 || j >= ids.length) return { ok: true };
-  [ids[i], ids[j]] = [ids[j], ids[i]];
-  // Renumber everything so duplicate/gapped positions get fixed along the way.
-  const updates = ids
-    .map((rowId, position) => ({ rowId, position }))
-    .filter(({ rowId, position }) => data.find((r) => r.id === rowId)?.position !== position);
-  for (const u of updates) {
-    const { error: e } = await supabase.from("hero_slides").update({ position: u.position }).eq("id", u.rowId);
-    if (e) return { error: e.message };
-  }
+  // The list on the screen may be old: one added since goes last, one deleted since is left out.
+  const all = data.map((r) => r.id as string);
+  const wanted = [...new Set(parsed.data)].filter((id) => all.includes(id));
+  const order = [...wanted, ...all.filter((id) => !wanted.includes(id))];
+  const moved = data.map((r) => ({ id: r.id as string, from: r.position as number, to: order.indexOf(r.id as string) })).filter((r) => r.from !== r.to);
+  const results = await Promise.all(moved.map((r) => supabase.from("hero_slides").update({ position: r.to }).eq("id", r.id)));
+  const failed = results.find((r) => r.error);
+  if (failed?.error) return { error: failed.error.message };
   revalidateHome();
   return { ok: true };
 }
@@ -142,7 +139,7 @@ export async function saveHomeSections(input: unknown): Promise<Result> {
   if (catIds.length) {
     if (!catIds.every((c) => idSchema.safeParse(c).success)) return { error: "Ангилал олдсонгүй" };
     const { data } = await db.from("categories").select("id").in("id", catIds);
-    if ((data ?? []).length !== catIds.length) return { error: "Ангилал олдсонгүй" };
+    if ((data ?? []).length !== catIds.length) return { error: "Устсан ангиллын хэсэг байна. Тэр хэсгийг хасаад дахин оролдоно уу." };
   }
   const { error } = await db
     .from("settings")

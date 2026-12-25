@@ -1,147 +1,280 @@
 "use client";
 
-import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
-import { useState, useTransition } from "react";
+import { ChevronDown, ChevronUp, CircleAlert, Eye, EyeOff, Plus, RotateCcw, Star, Trash2 } from "lucide-react";
+import Link from "next/link";
+import { useId, useRef, useState } from "react";
 import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
-import { Input, Select } from "@/components/ui/input";
-import { Badge } from "@/components/ui/misc";
-import { cn } from "@/lib/utils";
+import { Badge } from "@/features/admin/ui/badge";
+import { Button } from "@/features/admin/ui/button";
+import { useConfirm } from "@/features/admin/ui/confirm";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/features/admin/ui/dropdown-menu";
+import { Field, Input } from "@/features/admin/ui/input";
+import { offline } from "@/features/admin/ui/offline";
+import { Select } from "@/features/admin/ui/select";
+import { SettingsCard, useSettings } from "@/features/admin/ui/settings-card";
 import { saveHomeSections } from "./actions";
-import { DEFAULT_HOME_SECTIONS, HOME_BLOCK_META, homeSectionsSchema, withAllBlocks, type HomeSection } from "./home-sections";
+import { DEFAULT_HOME_SECTIONS, HOME_BLOCK_META, homeSectionSchema, withAllBlocks, type HomeSection } from "./home-sections";
 
-type Row = HomeSection & { key: string };
+export type HomeCategory = { id: string; name: string; active: boolean };
+type Row = { key: string; section: HomeSection };
+type Result = { ok: true } | { error: string };
 
+const MAX_SECTIONS = 20;
 let seq = 0;
-const withKeys = (list: HomeSection[]): Row[] => list.map((s) => ({ ...s, key: `r${seq++}` }));
+const row = (section: HomeSection): Row => ({ key: `s${seq++}`, section });
 
-export function HomeSectionsEditor({ initial, categories }: { initial: HomeSection[]; categories: { id: string; name: string }[] }) {
-  const [rows, setRows] = useState<Row[]>(() => withKeys(initial));
-  const [dirty, setDirty] = useState(false);
-  const [pending, start] = useTransition();
+/**
+ * The sections of the home page, a card each, in the order they are shown.
+ * Moving, hiding and deleting take effect at once; the texts of a card wait for
+ * its own button. All of it is one setting, saved as a whole.
+ */
+export function HomeSectionsEditor({ initial, categories, cncEnabled }: { initial: HomeSection[]; categories: HomeCategory[]; cncEnabled: boolean }) {
+  const [confirm, confirmDialog] = useConfirm();
+  const [rows, setRows] = useState(() => initial.map(row));
+  const accepted = useRef(rows);
+  const latest = useRef(0);
+  const list = useRef<HTMLOListElement>(null);
 
-  const update = (fn: (r: Row[]) => Row[]) => {
-    setRows(fn);
-    setDirty(true);
-  };
-  const patch = (key: string, p: Partial<HomeSection>) => update((rs) => rs.map((r) => (r.key === key ? { ...r, ...p } : r)));
-  const move = (i: number, d: -1 | 1) =>
-    update((rs) => {
-      const j = i + d;
-      if (j < 0 || j >= rs.length) return rs;
-      const next = [...rs];
-      [next[i], next[j]] = [next[j], next[i]];
-      return next;
-    });
+  async function commit(next: Row[]): Promise<Result> {
+    const turn = ++latest.current;
+    setRows(next);
+    const r = await saveHomeSections(next.map((x) => x.section)).catch(offline);
+    if (!("error" in r)) accepted.current = next;
+    // Refused: back to what the shop has, unless a later change is still on its way.
+    else if (turn === latest.current) setRows(accepted.current);
+    return r;
+  }
 
-  function save() {
-    const payload = rows.map((r) => ({ type: r.type, enabled: r.enabled, title: r.title?.trim() || undefined, categoryId: r.categoryId, limit: r.limit }));
-    const parsed = homeSectionsSchema.safeParse(payload);
-    if (!parsed.success) return void toast.error(parsed.error.issues[0]?.message ?? "Буруу утга");
-    start(async () => {
-      const r = await saveHomeSections(parsed.data);
-      if ("error" in r) return void toast.error(r.error);
-      setDirty(false);
-      toast.success("Хадгаллаа. Нүүр хуудас шинэчлэгдлээ.");
+  async function act(next: Row[], done?: string) {
+    const r = await commit(next);
+    if ("error" in r) toast.error(r.error);
+    else if (done) toast.success(done);
+  }
+
+  function move(i: number, step: -1 | 1) {
+    const next = [...rows];
+    next.splice(i + step, 0, ...next.splice(i, 1));
+    void act(next);
+    // The card changes place in the page, which takes the focus off its button; at either end that button rests.
+    requestAnimationFrame(() => {
+      const buttons = list.current?.children[i + step]?.querySelectorAll<HTMLButtonElement>("[data-move]");
+      [...(buttons ?? [])].sort((a) => (Number(a.dataset.move) === step ? -1 : 1)).find((b) => !b.disabled)?.focus();
     });
   }
 
+  function toggle({ key, section }: Row) {
+    const enabled = !section.enabled;
+    void act(
+      rows.map((x) => (x.key === key ? { key, section: { ...section, enabled } } : x)),
+      enabled ? "Нүүр хуудсанд гаргалаа." : "Нүүр хуудаснаас нуулаа.",
+    );
+  }
+
+  function add(category: HomeCategory) {
+    const added = row({ type: "category_products", enabled: false, categoryId: category.id, limit: HOME_BLOCK_META.category_products.defaultLimit });
+    void act([...rows, added], `«${category.name}» нэмэгдлээ. Байрыг нь тохируулаад нүдэн тэмдгээр харуулна уу.`);
+    requestAnimationFrame(() => list.current?.lastElementChild?.scrollIntoView({ block: "center", behavior: "smooth" }));
+  }
+
+  async function remove({ key }: Row, title: string) {
+    const ok = await confirm({ title: `«${title}» хэсгийг хасах уу?`, description: "Нүүр хуудаснаас шууд алга болно. Бараа нь хэвээр үлдэнэ.", confirmLabel: "Хасах", destructive: true });
+    if (ok) void act(rows.filter((x) => x.key !== key), "Хэсгийг хаслаа.");
+  }
+
+  async function reset() {
+    const ok = await confirm({
+      title: "Анхны байдалд нь буцаах уу?",
+      description: "Дараалал, гарчиг, барааны тоо анхныхаараа болж, нэмсэн ангиллын хэсгүүд хасагдана. Нүүр хуудсанд шууд солигдоно.",
+      confirmLabel: "Буцаах",
+      destructive: true,
+    });
+    // New keys, so what was typed in the cards goes too.
+    if (ok) void act(withAllBlocks(DEFAULT_HOME_SECTIONS).map(row), "Анхны байдалд нь буцаалаа.");
+  }
+
   return (
-    <div className="flex flex-col gap-4">
-      <div className="rounded border bg-muted/40 px-4 py-3 text-sm text-muted-foreground">
-        Hero слайд үргэлж хамгийн дээр харагдана (Hero хэсгээс удирдана). Доорх хэсгүүд энэ дарааллаар гарна.
-      </div>
-      <ol className="flex flex-col gap-3">
-        {rows.map((r, i) => {
-          const meta = HOME_BLOCK_META[r.type];
-          const catName = categories.find((c) => c.id === r.categoryId)?.name;
-          return (
-            <li key={r.key} className={cn("flex flex-col gap-3 rounded border p-4", !r.enabled && "bg-muted/40")}>
-              <div className="flex flex-wrap items-center gap-3">
-                <span className="w-6 text-center text-sm font-semibold text-muted-foreground">{i + 1}</span>
-                <label className="flex items-center gap-2">
-                  <input
-                    type="checkbox"
-                    checked={r.enabled}
-                    onChange={(e) => patch(r.key, { enabled: e.target.checked })}
-                    className="size-5 accent-foreground"
-                    aria-label={`${meta.label} харуулах`}
-                  />
-                  <span className="font-semibold">{meta.label}</span>
-                </label>
-                {!r.enabled ? <Badge>Нуусан</Badge> : null}
-                <span className="hidden text-sm text-muted-foreground sm:inline">{meta.description}</span>
-                <div className="ml-auto flex items-center gap-1">
-                  <Button type="button" variant="ghost" size="sm" aria-label="Дээш" disabled={i === 0} onClick={() => move(i, -1)}>
-                    <ArrowUp />
-                  </Button>
-                  <Button type="button" variant="ghost" size="sm" aria-label="Доош" disabled={i === rows.length - 1} onClick={() => move(i, 1)}>
-                    <ArrowDown />
-                  </Button>
-                  {meta.multiple ? (
-                    <Button type="button" variant="ghost" size="sm" aria-label="Хасах" onClick={() => update((rs) => rs.filter((x) => x.key !== r.key))}>
-                      <Trash2 className="text-danger" />
-                    </Button>
-                  ) : null}
-                </div>
-              </div>
-              <div className="grid gap-3 pl-9 sm:grid-cols-[minmax(0,2fr)_minmax(0,2fr)_110px]">
-                <Input
-                  aria-label="Гарчиг"
-                  value={r.title ?? ""}
-                  placeholder={meta.defaultTitle || catName || "Гарчиг (ангиллын нэр)"}
-                  maxLength={80}
-                  onChange={(e) => patch(r.key, { title: e.target.value })}
-                />
-                {r.type === "category_products" ? (
-                  <Select aria-label="Ангилал" value={r.categoryId ?? ""} onChange={(e) => patch(r.key, { categoryId: e.target.value || undefined })}>
-                    <option value="">Ангилал сонгох…</option>
-                    {categories.map((c) => (
-                      <option key={c.id} value={c.id}>{c.name}</option>
-                    ))}
-                  </Select>
-                ) : (
-                  <span className="hidden sm:block" />
-                )}
-                {meta.defaultLimit ? (
-                  <Input
-                    aria-label="Барааны тоо"
-                    type="number"
-                    min={1}
-                    max={24}
-                    value={r.limit ?? meta.defaultLimit}
-                    onChange={(e) => patch(r.key, { limit: Math.max(1, Math.min(24, Number(e.target.value) || 1)) })}
-                  />
-                ) : null}
-              </div>
-            </li>
-          );
-        })}
+    <div className="space-y-6">
+      {confirmDialog}
+      <ol ref={list} className="space-y-6">
+        {rows.map((r, i) => (
+          <li key={r.key}>
+            <SectionCard
+              section={r.section}
+              categories={categories}
+              cncEnabled={cncEnabled}
+              first={i === 0}
+              last={i === rows.length - 1}
+              onMove={(step) => move(i, step)}
+              onToggle={() => toggle(r)}
+              onRemove={(title) => void remove(r, title)}
+              onSave={(fields) => commit(rows.map((x) => (x.key === r.key ? { key: r.key, section: { ...r.section, ...fields } } : x)))}
+            />
+          </li>
+        ))}
       </ol>
-      <div className="flex flex-wrap items-center gap-3">
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          disabled={!categories.length}
-          onClick={() => update((rs) => [...rs, ...withKeys([{ type: "category_products", enabled: true, categoryId: categories[0]?.id, limit: 8 }])])}
-        >
-          <Plus /> Ангиллын бараа нэмэх
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          onClick={() => {
-            if (confirm("Анхны байдал руу буцаах уу? (Хадгалах дарсны дараа хэрэгжинэ)")) update(() => withKeys(withAllBlocks(DEFAULT_HOME_SECTIONS)));
-          }}
-        >
+      <div className="flex flex-wrap items-center gap-2">
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="secondary" disabled={!categories.length || rows.length >= MAX_SECTIONS}>
+              <Plus />
+              Ангиллын хэсэг нэмэх
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start">
+            {categories.map((c) => (
+              <DropdownMenuItem key={c.id} onSelect={() => add(c)}>
+                {categoryLabel(c)}
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <Button variant="ghost" onClick={() => void reset()}>
+          <RotateCcw />
           Анхны байдал
-        </Button>
-        <Button type="button" className="ml-auto" disabled={pending || !dirty} onClick={save}>
-          {pending ? "Хадгалж байна…" : "Хадгалах"}
         </Button>
       </div>
     </div>
   );
 }
+
+type Fields = Pick<HomeSection, "title" | "categoryId" | "limit">;
+
+const fieldsSchema = homeSectionSchema.pick({ title: true, categoryId: true, limit: true });
+const categorySchema = fieldsSchema.refine((v) => v.categoryId, { path: ["categoryId"], message: "Ангилал сонгоно уу" });
+
+function SectionCard({
+  section,
+  categories,
+  cncEnabled,
+  first,
+  last,
+  onMove,
+  onToggle,
+  onRemove,
+  onSave,
+}: {
+  section: HomeSection;
+  categories: HomeCategory[];
+  cncEnabled: boolean;
+  first: boolean;
+  last: boolean;
+  onMove: (step: -1 | 1) => void;
+  onToggle: () => void;
+  onRemove: (title: string) => void;
+  onSave: (fields: Fields) => Promise<Result>;
+}) {
+  const { type, enabled } = section;
+  const meta = HOME_BLOCK_META[type];
+  const byCategory = type === "category_products";
+  const { value, set, errors, card } = useSettings(
+    () => ({ title: section.title ?? "", categoryId: section.categoryId ?? "", limit: String(section.limit ?? meta.defaultLimit ?? "") }),
+    (v) =>
+      (byCategory ? categorySchema : fieldsSchema).safeParse({
+        title: v.title.trim() || undefined,
+        categoryId: v.categoryId || undefined,
+        limit: meta.defaultLimit ? Number(v.limit || NaN) : undefined,
+      }),
+    onSave,
+  );
+  const category = categories.find((c) => c.id === section.categoryId);
+  const title = section.title || meta.defaultTitle || category?.name || meta.label;
+  const id = useId();
+  // Why the shop leaves the section out though it is switched on.
+  const missing =
+    type === "cnc_promo" && !cncEnabled
+      ? "CNC захиалга унтраалттай тул нүүр хуудсанд гарахгүй."
+      : byCategory && !category
+        ? "Ангилал нь устсан тул нүүр хуудсанд гарахгүй."
+        : category && !category.active
+          ? "Ангилал нь идэвхгүй тул нүүр хуудсанд гарахгүй."
+          : null;
+
+  return (
+    <SettingsCard
+      {...card}
+      title={title}
+      badge={enabled ? null : <Badge>Нуугдсан</Badge>}
+      actions={
+        <>
+          <Button type="button" variant="ghost" size="icon" data-move={-1} disabled={first} aria-label={`${title}: дээш`} onClick={() => onMove(-1)}>
+            <ChevronUp />
+          </Button>
+          <Button type="button" variant="ghost" size="icon" data-move={1} disabled={last} aria-label={`${title}: доош`} onClick={() => onMove(1)}>
+            <ChevronDown />
+          </Button>
+          <Button type="button" variant="ghost" size="icon" aria-label={`${title}: ${enabled ? "нуух" : "харуулах"}`} title={enabled ? "Нуух" : "Харуулах"} onClick={onToggle}>
+            {enabled ? <Eye /> : <EyeOff className="text-muted-foreground" />}
+          </Button>
+          {meta.multiple ? (
+            <Button type="button" variant="ghost" size="icon" aria-label={`${title}: хасах`} title="Хасах" onClick={() => onRemove(title)} className="text-muted-foreground hover:text-danger">
+              <Trash2 />
+            </Button>
+          ) : null}
+        </>
+      }
+    >
+      <div className="grid gap-4 sm:grid-cols-3">
+        <Field label="Гарчиг" htmlFor={`${id}-title`} error={errors.title}>
+          <Input
+            id={`${id}-title`}
+            name="title"
+            value={value.title}
+            maxLength={80}
+            placeholder={meta.defaultTitle || categories.find((c) => c.id === value.categoryId)?.name}
+            onChange={(e) => set({ title: e.target.value })}
+          />
+        </Field>
+        {byCategory ? (
+          <Field label="Ангилал" htmlFor={`${id}-category`} error={errors.categoryId}>
+            <Select
+              id={`${id}-category`}
+              value={value.categoryId}
+              onValueChange={(categoryId) => set({ categoryId })}
+              options={categories.map((c) => ({ value: c.id, label: categoryLabel(c) }))}
+              placeholder="Ангилал сонгох"
+              aria-invalid={!!errors.categoryId || undefined}
+            />
+          </Field>
+        ) : null}
+        {meta.defaultLimit ? (
+          <Field label="Барааны тоо" htmlFor={`${id}-limit`} hint="Хамгийн ихдээ 24" error={errors.limit}>
+            <Input
+              id={`${id}-limit`}
+              name="limit"
+              type="number"
+              inputMode="numeric"
+              min={1}
+              max={24}
+              value={value.limit}
+              aria-invalid={!!errors.limit || undefined}
+              onChange={(e) => set({ limit: e.target.value })}
+              className="tabular-nums"
+            />
+          </Field>
+        ) : null}
+      </div>
+      {type === "featured" ? (
+        <div className="flex items-start gap-3 rounded-md bg-secondary px-4 py-3 text-sm text-muted-foreground">
+          <Star className="mt-0.5 size-4 shrink-0 text-rating" aria-hidden />
+          <p>
+            «Онцлох» гэж тэмдэглэсэн бараа энд өөрөө гарна. Тэмдгийг{" "}
+            <Link href="/admin/products" className="text-foreground underline underline-offset-2">
+              барааны жагсаалт
+            </Link>
+            ын мөрийн цэснээс шууд солино.
+          </p>
+        </div>
+      ) : (
+        <p className="text-xs text-muted-foreground">{meta.description}.</p>
+      )}
+      {missing ? (
+        <p className="flex items-center gap-1.5 text-sm text-warning">
+          <CircleAlert className="size-4 shrink-0" aria-hidden />
+          {missing}
+        </p>
+      ) : null}
+    </SettingsCard>
+  );
+}
+
+const categoryLabel = (c: HomeCategory) => (c.active ? c.name : `${c.name} (идэвхгүй)`);

@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
-import Link from "next/link";
 import { NewProductForm } from "@/features/admin/products/new-product-form";
+import { BackLink } from "@/features/admin/ui/back-link";
+import { PageHeader } from "@/features/admin/ui/page-header";
+import { isImageAiConfigured } from "@/lib/ai/openai-images";
 import { createClient } from "@/lib/supabase/server";
 
 export const metadata = { title: "Шинэ бараа" };
@@ -11,13 +13,12 @@ export default async function AdminNewProductPage() {
     supabase.from("categories").select("id, name").order("sort_order"),
     supabase.from("tags").select("id, name").order("name"),
   ]);
-  // Images are uploaded before the product exists, into products/<draftId>/; the product is created with this id.
-  const draftId = randomUUID();
   return (
-    <div className="flex max-w-5xl flex-col gap-5">
-      <Link href="/admin/products" className="text-sm text-muted-foreground hover:underline">← Бараа</Link>
-      <h1 className="text-3xl font-bold">Шинэ бараа</h1>
-      <NewProductForm draftId={draftId} categories={categories ?? []} tags={tags ?? []} />
+    <div className="space-y-6">
+      <BackLink href="/admin/products">Бараа</BackLink>
+      <PageHeader title="Шинэ бараа нэмэх" />
+      {/* Pictures are uploaded before the product exists, under the id it will be created with. */}
+      <NewProductForm draftId={randomUUID()} categories={categories ?? []} tags={tags ?? []} aiEnabled={isImageAiConfigured()} />
     </div>
   );
 }

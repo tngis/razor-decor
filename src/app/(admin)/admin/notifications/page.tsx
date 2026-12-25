@@ -1,117 +1,94 @@
-import { AnnouncementComposer } from "@/features/admin/notifications/composer";
+import { Bell, Megaphone } from "lucide-react";
+import { getProfileNames, profileName } from "@/features/admin/customers/queries";
+import { firstParam } from "@/features/admin/finance/range";
+import { NewAnnouncementButton } from "@/features/admin/notifications/composer";
 import { describeAudience, type StoredAudience } from "@/features/admin/notifications/schema";
+import { Card } from "@/features/admin/ui/card";
+import { EmptyState } from "@/features/admin/ui/empty-state";
+import { MessageCard } from "@/features/admin/ui/message-card";
+import { PageHeader } from "@/features/admin/ui/page-header";
+import { Pager, leaveEmptyPage, makeHref } from "@/features/admin/ui/pager";
+import { SwitchedOff } from "@/features/admin/ui/switched-off";
 import { requireRole } from "@/lib/auth";
-import { formatDateTime } from "@/lib/format";
-import { DesktopTable, ListEmpty, MobileCard, MobileCards } from "@/features/admin/ui/responsive-list";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
-export const metadata = { title: "Сайт доторх мэдэгдэл" };
+export const metadata = { title: "Сайтын мэдэгдэл" };
 
-type Row = {
-  id: string;
-  title: string;
-  body: string | null;
-  href: string | null;
-  segment: StoredAudience;
-  recipient_count: number;
-  created_by: string | null;
-  created_at: string;
-};
+const PER_PAGE = 20;
 
-export default async function AdminNotificationsPage() {
+/** How many have opened each one. Customers' own notifications are closed to staff, so the count is made with the service role. */
+async function readCounts(ids: string[]): Promise<Map<string, number>> {
+  const db = createAdminClient();
+  const counts = await Promise.all(ids.map((id) => db.from("notifications").select("id", { count: "exact", head: true }).eq("announcement_id", id).not("read_at", "is", null)));
+  return new Map(ids.map((id, n) => [id, counts[n].count ?? 0]));
+}
+
+export default async function AdminNotificationsPage({ searchParams }: PageProps<"/admin/notifications">) {
   const profile = await requireRole(["operator", "super_admin"]);
-  const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("announcements")
-    .select("id, title, body, href, segment, recipient_count, created_by, created_at")
-    .order("created_at", { ascending: false })
-    .limit(100);
-  const rows = (data ?? []) as Row[];
-
-  const authorIds = [...new Set(rows.map((r) => r.created_by).filter((v): v is string => Boolean(v)))];
-  const { data: authors } = authorIds.length
-    ? await supabase.from("profiles").select("id, full_name, phone").in("id", authorIds)
-    : { data: [] as { id: string; full_name: string | null; phone: string | null }[] };
-  const authorName = new Map((authors ?? []).map((a) => [a.id as string, (a.full_name ?? a.phone ?? "—") as string]));
-
-  const { data: flag } = await supabase.from("feature_flags").select("enabled").eq("key", "notifications").maybeSingle();
+  const page = Math.max(0, (Number.parseInt(firstParam((await searchParams).page) ?? "", 10) || 1) - 1);
+  const db = await createClient();
+  const [{ data, count, error }, { data: flag }] = await Promise.all([
+    db
+      .from("announcements")
+      .select("id, title, body, href, segment, recipient_count, created_by, created_at", { count: "exact" })
+      .order("created_at", { ascending: false })
+      .range(page * PER_PAGE, (page + 1) * PER_PAGE - 1),
+    db.from("feature_flags").select("enabled").eq("key", "notifications").maybeSingle(),
+  ]);
+  const rows = data ?? [];
+  leaveEmptyPage(page, rows, error, "/admin/notifications");
+  if (error) console.error("AdminNotificationsPage", error);
+  const [names, read] = await Promise.all([getProfileNames(rows.flatMap((r) => (r.created_by ? [r.created_by] : []))), readCounts(rows.map((r) => r.id))]);
+  const canSend = profile.role === "super_admin";
+  const href = makeHref("/admin/notifications", {});
 
   return (
-    <div className="flex flex-col gap-6">
-      <div className="flex flex-col gap-1">
-        <h1 className="text-3xl font-bold">Сайт доторх мэдэгдэл</h1>
-        <p className="text-sm text-muted-foreground">
-          Харилцагчийн толгойн хонх болон «Миний булан → Мэдэгдэл» хэсэгт харагдана. Захиалга, CNC, буцаалтын төлөв өөрчлөгдөхөд автоматаар илгээгдэнэ.
-        </p>
-      </div>
+    <div className="space-y-6">
+      <PageHeader
+        title="Сайтын мэдэгдэл"
+        count={count ?? undefined}
+        tip="Захиалга, CNC хүсэлт, буцаалтын төлөв өөрчлөгдөхөд мэдэгдэл автоматаар очдог. Тэдгээр нь энд харагдахгүй."
+        description={canSend ? "Хямдрал, мэдээгээ бүртгэлтэй харилцагчдын хонх руу илгээнэ." : "Мэдэгдлийг зөвхөн супер админ илгээнэ. Илгээсэн түүхийг эндээс харна."}
+        actions={canSend ? <NewAnnouncementButton /> : undefined}
+      />
 
       {flag && !flag.enabled ? (
-        <p className="rounded border border-warning p-4 text-sm text-warning">
-          `notifications` feature flag унтраалттай байна: харилцагчдад хонх харагдахгүй, автомат мэдэгдэл үүсэхгүй.
-        </p>
+        <SwitchedOff role={profile.role}>Мэдэгдэл унтраалттай байна: харилцагчдад хонх харагдахгүй, автомат мэдэгдэл үүсэхгүй.</SwitchedOff>
       ) : null}
 
-      {profile.role === "super_admin" ? (
-        <AnnouncementComposer />
+      {error ? (
+        <Card role="alert" className="p-5 text-sm text-danger">
+          {/relation .* does not exist|Could not find the table/i.test(error.message)
+            ? "announcements хүснэгт алга. 20261219000016 migration-г хэрэгжүүлнэ үү."
+            : "Түүхийг уншиж чадсангүй. Хуудсаа шинэчилнэ үү."}
+        </Card>
+      ) : rows.length === 0 ? (
+        <EmptyState icon={Bell} title="Илгээсэн мэдэгдэл алга" description="Жишээ нь: «Шинэ жилийн хямдрал эхэллээ» эсвэл «Амралтын өдрүүдийн цагийн хуваарь»." />
       ) : (
-        <p className="rounded bg-muted p-4 text-sm text-muted-foreground">Мэдэгдлийг зөвхөн super admin илгээнэ. Та түүхийг харах боломжтой.</p>
+        <>
+          <ul className="space-y-3">
+            {rows.map((r) => {
+              const opened = read.get(r.id) ?? 0;
+              return (
+                <li key={r.id}>
+                  <MessageCard
+                    icon={Megaphone}
+                    title={r.title}
+                    badge={{ label: "Илгээсэн", tone: "neutral" }}
+                    text={r.body}
+                    meta={[describeAudience(r.segment as StoredAudience), r.href, profileName(names.get(r.created_by ?? ""))]}
+                    at={r.created_at}
+                    reached={`${r.recipient_count} харилцагчид очсон`}
+                    rest={`${opened} уншсан (${r.recipient_count ? Math.round((opened / r.recipient_count) * 100) : 0}%)`}
+                  />
+                </li>
+              );
+            })}
+          </ul>
+          <Pager page={page} perPage={PER_PAGE} total={count ?? 0} href={(p) => href({ page: p > 0 ? String(p + 1) : "" })} />
+        </>
       )}
-
-      <section className="flex flex-col gap-3">
-        <h2 className="text-lg font-semibold">Илгээсэн түүх</h2>
-        {error ? (
-          <p className="rounded border border-danger p-4 text-danger">
-            {/relation .* does not exist|Could not find the table/i.test(error.message)
-              ? "announcements хүснэгт алга. 20261219000016 migration-г хэрэгжүүлнэ үү."
-              : "Түүх ачаалахад алдаа гарлаа."}
-          </p>
-        ) : null}
-        <DesktopTable>
-          <table className="w-full text-sm">
-            <thead className="bg-muted text-left">
-              <tr>
-                {["Огноо", "Сегмент", "Мэдэгдэл", "Холбоос", "Хүлээн авагч", "Илгээгч"].map((h) => (
-                  <th key={h} className="whitespace-nowrap px-4 py-3 font-semibold">{h}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody className="divide-y">
-              {rows.map((r) => (
-                <tr key={r.id} className="align-top hover:bg-muted/50">
-                  <td className="whitespace-nowrap px-4 py-3">{formatDateTime(r.created_at)}</td>
-                  <td className="whitespace-nowrap px-4 py-3">{describeAudience(r.segment)}</td>
-                  <td className="max-w-sm px-4 py-3">
-                    <p className="font-semibold">{r.title}</p>
-                    {r.body ? <p className="line-clamp-3 whitespace-pre-wrap text-muted-foreground" title={r.body}>{r.body}</p> : null}
-                  </td>
-                  <td className="max-w-48 break-all px-4 py-3 text-muted-foreground">{r.href ?? "—"}</td>
-                  <td className="px-4 py-3">{r.recipient_count}</td>
-                  <td className="whitespace-nowrap px-4 py-3">{r.created_by ? authorName.get(r.created_by) ?? "—" : "—"}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </DesktopTable>
-        <MobileCards label="Илгээсэн түүх">
-          {rows.map((r) => (
-            <MobileCard key={r.id}>
-              <div>
-                <p className="font-semibold">{r.title}</p>
-                {r.body ? <p className="line-clamp-3 whitespace-pre-wrap text-muted-foreground">{r.body}</p> : null}
-                {r.href ? <p className="mt-1 break-all text-xs text-muted-foreground">{r.href}</p> : null}
-              </div>
-              <p className="text-xs text-muted-foreground">
-                {describeAudience(r.segment)} · {r.recipient_count} хүлээн авагч
-                <span className="block">
-                  {formatDateTime(r.created_at)}
-                  {r.created_by ? ` · ${authorName.get(r.created_by) ?? "—"}` : ""}
-                </span>
-              </p>
-            </MobileCard>
-          ))}
-        </MobileCards>
-        {!rows.length && !error ? <ListEmpty>Одоогоор мэдэгдэл илгээгээгүй</ListEmpty> : null}
-      </section>
     </div>
   );
 }

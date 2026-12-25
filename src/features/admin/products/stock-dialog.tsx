@@ -4,11 +4,13 @@ import * as React from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight, Minus, Plus } from "lucide-react";
 import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
-import { Field, Input, Select } from "@/components/ui/input";
-import { Badge } from "@/components/ui/misc";
-import { Sheet, SheetContent } from "@/components/ui/sheet";
 import { adjustStock, getStockHistory } from "@/features/admin/catalog-ops/actions";
+import { Badge } from "@/features/admin/ui/badge";
+import { Button } from "@/features/admin/ui/button";
+import { Dialog, DialogContent } from "@/features/admin/ui/dialog";
+import { Field, Input } from "@/features/admin/ui/input";
+import { unsure } from "@/features/admin/ui/offline";
+import { Select } from "@/features/admin/ui/select";
 import { formatDateTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { available, stockState, STOCK_TONE, type RowProduct, type RowVariant } from "./stock";
@@ -59,37 +61,34 @@ export function StockDialog({
   const selected = product.variants.find((v) => v.id === selectedId) ?? null;
 
   return (
-    <Sheet open={open} onOpenChange={busy ? () => {} : onOpenChange}>
-      <SheetContent side="responsive" title="Үлдэгдэл засах">
-        <div className="flex flex-col gap-4 p-5">
-          {selected ? (
-            <StockForm
-              key={`${selected.id}:${mode}`}
-              product={product}
-              variant={selected}
-              mode={mode}
-              onModeChange={setMode}
-              onBack={single ? undefined : () => setSelectedId(null)}
-              busy={busy}
-              setBusy={setBusy}
-              onDone={() => (single ? onOpenChange(false) : setSelectedId(null))}
-            />
-          ) : (
-            <VariantList
-              product={product}
-              filter={filter}
-              onFilter={setFilter}
-              onPick={(id) => {
-                // Nothing to write off: open on «Нөөц нөхөх» rather than a disabled mode.
-                const v = product.variants.find((x) => x.id === id);
-                if (v && available(v) <= 0) setMode("restock");
-                setSelectedId(id);
-              }}
-            />
-          )}
-        </div>
-      </SheetContent>
-    </Sheet>
+    <Dialog open={open} onOpenChange={busy ? undefined : onOpenChange}>
+      <DialogContent title="Үлдэгдэл засах" description={product.name}>
+        {selected ? (
+          <StockForm
+            key={`${selected.id}:${mode}`}
+            variant={selected}
+            mode={mode}
+            onModeChange={setMode}
+            onBack={single ? undefined : () => setSelectedId(null)}
+            busy={busy}
+            setBusy={setBusy}
+            onDone={() => (single ? onOpenChange(false) : setSelectedId(null))}
+          />
+        ) : (
+          <VariantList
+            product={product}
+            filter={filter}
+            onFilter={setFilter}
+            onPick={(id) => {
+              // Nothing to write off: open on «Нөөц нөхөх» rather than a disabled mode.
+              const v = product.variants.find((x) => x.id === id);
+              if (v && available(v) <= 0) setMode("restock");
+              setSelectedId(id);
+            }}
+          />
+        )}
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -112,18 +111,12 @@ function VariantList({
 
   return (
     <>
-      <div>
-        <p className="font-semibold">{product.name}</p>
-        <p className="text-sm text-muted-foreground">
-          {product.variants.length} variant · Засах variant-аа сонгоно уу.
-        </p>
-      </div>
-
       <StockStats available={totals.stock - totals.reserved} reserved={totals.reserved} onHand={totals.stock} label="Нийт" />
 
       <VariantFilter variants={product.variants} optionNames={product.optionNames} value={filter} onChange={onFilter} />
 
-      <ul className="flex flex-col gap-1.5" aria-label="Variant-ууд">
+      <p className="text-sm text-muted-foreground">Засах хувилбараа сонгоно уу.</p>
+      <ul className="flex flex-col gap-1.5" aria-label="Хувилбарууд">
         {rows.map((v) => {
           const avail = available(v);
           return (
@@ -131,7 +124,7 @@ function VariantList({
               <button
                 type="button"
                 onClick={() => onPick(v.id)}
-                className="flex min-h-14 w-full items-center gap-3 rounded-lg bg-muted/60 px-3 py-2 text-left text-sm transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
+                className="flex min-h-14 w-full items-center gap-3 rounded-lg bg-secondary px-3 py-2 text-left text-sm transition-colors hover:bg-accent"
               >
                 <span className="min-w-0 flex-1">
                   <span className="block font-medium">{v.label}</span>
@@ -155,7 +148,7 @@ function VariantList({
       </ul>
       {!rows.length ? (
         <p className="rounded-lg bg-muted/40 p-4 text-center text-sm text-muted-foreground">
-          Тохирох variant алга.{" "}
+          Тохирох хувилбар алга.{" "}
           {isFiltered(filter) ? (
             <button type="button" className="underline" onClick={() => onFilter(EMPTY_FILTER)}>
               Шүүлтүүр цэвэрлэх
@@ -168,7 +161,6 @@ function VariantList({
 }
 
 function StockForm({
-  product,
   variant,
   mode,
   onModeChange,
@@ -177,7 +169,6 @@ function StockForm({
   setBusy,
   onDone,
 }: {
-  product: RowProduct;
   variant: RowVariant;
   mode: StockMode;
   onModeChange: (m: StockMode) => void;
@@ -214,7 +205,7 @@ function StockForm({
         mode: "delta",
         value: isRestock ? qty : -qty,
         note: isRestock ? [RESTOCK_NOTE, detail].filter(Boolean).join(": ") : [reason, detail].filter(Boolean).join(": "),
-      });
+      }).catch(unsure);
       if ("error" in r) {
         toast.error(r.error);
         return;
@@ -248,17 +239,14 @@ function StockForm({
           className="-ml-1 flex min-h-9 w-fit items-center gap-1 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
         >
           <ChevronLeft className="size-4" aria-hidden />
-          Бүх variant
+          Бүх хувилбар
         </button>
       ) : null}
 
-      <div>
-        <p className="font-semibold">{product.name}</p>
-        <p className="text-sm text-muted-foreground">
-          {variant.label !== "—" ? `${variant.label} · ` : ""}
-          <span className="font-mono text-xs">{variant.sku}</span>
-        </p>
-      </div>
+      <p className="text-sm">
+        {variant.label !== "—" ? <span className="font-medium">{variant.label} · </span> : null}
+        <span className="font-mono text-xs text-muted-foreground">{variant.sku}</span>
+      </p>
 
       {/* Same dialog, either direction: a wrong menu pick costs one tap, not a reopen. */}
       <div role="radiogroup" aria-label="Үйлдэл" className="grid grid-cols-2 gap-1.5">
@@ -271,8 +259,8 @@ function StockForm({
             disabled={busy || (m === "correction" && removable <= 0)}
             onClick={() => onModeChange(m)}
             className={cn(
-              "flex min-h-10 items-center justify-center gap-1.5 rounded-md border text-sm font-medium disabled:opacity-40",
-              mode === m ? "border-transparent bg-foreground text-background" : "bg-background hover:bg-muted",
+              "flex min-h-11 items-center justify-center gap-1.5 rounded-md text-sm font-medium transition-colors disabled:opacity-40 md:min-h-10",
+              mode === m ? "bg-cta text-cta-foreground" : "bg-secondary hover:bg-accent",
             )}
           >
             {m === "restock" ? <Plus className="size-4" /> : <Minus className="size-4" />}
@@ -304,13 +292,7 @@ function StockForm({
 
       {!isRestock ? (
         <Field label="Шалтгаан" htmlFor={reasonId}>
-          <Select id={reasonId} value={reason} onChange={(e) => setReason(e.target.value)}>
-            {CORRECTION_REASONS.map((r) => (
-              <option key={r} value={r}>
-                {r}
-              </option>
-            ))}
-          </Select>
+          <Select id={reasonId} value={reason} onValueChange={setReason} options={CORRECTION_REASONS.map((r) => ({ value: r, label: r }))} />
         </Field>
       ) : null}
 
@@ -325,7 +307,7 @@ function StockForm({
       </Field>
 
       {/* The consequence, spelled out before the click. */}
-      <p className={cn("rounded-md px-3 py-2 text-sm", qty > 0 && !tooMany ? "bg-muted" : "bg-muted/40 text-muted-foreground")}>
+      <p className={cn("rounded-md px-3 py-2 text-sm", qty > 0 && !tooMany ? "bg-secondary" : "bg-muted/40 text-muted-foreground")}>
         {qty <= 0 ? (
           isRestock ? "Хэдэн ширхэг ирснийг бичнэ үү." : "Хэдэн ширхэг хасахаа бичнэ үү."
         ) : (
@@ -341,9 +323,9 @@ function StockForm({
         <Button type="button" variant="secondary" disabled={busy} onClick={onBack ?? onDone}>
           Болих
         </Button>
-        <Button type="submit" disabled={!canSubmit}>
+        <Button type="submit" loading={busy} disabled={!canSubmit}>
           {isRestock ? <Plus /> : <Minus />}
-          {busy ? "Хадгалж байна…" : isRestock ? "Нөөц нэмэх" : "Үлдэгдэл хасах"}
+          {isRestock ? "Нөөц нэмэх" : "Үлдэгдэл хасах"}
         </Button>
       </div>
 
@@ -390,14 +372,14 @@ function StockHistory({ variantId }: { variantId: string }) {
   });
 
   return (
-    <section className="flex flex-col gap-2 border-t pt-4" aria-label="Үлдэгдлийн түүх">
-      <h3 className="text-[11px] font-semibold uppercase tracking-[0.15em] text-muted-foreground">Сүүлийн өөрчлөлтүүд</h3>
+    <section className="flex flex-col gap-2 border-t border-hairline pt-4" aria-label="Үлдэгдлийн түүх">
+      <h3 className="text-sm font-medium">Сүүлийн өөрчлөлтүүд</h3>
       {isPending ? (
         <p className="text-sm text-muted-foreground">Ачаалж байна…</p>
       ) : !data?.length ? (
         <p className="text-sm text-muted-foreground">Өөрчлөлт бүртгэгдээгүй.</p>
       ) : (
-        <ul className="flex flex-col divide-y text-sm">
+        <ul className="flex flex-col divide-y divide-hairline text-sm">
           {data.map((h) => (
             <li key={h.id} className="flex items-start gap-3 py-2">
               <span className="min-w-0 flex-1">

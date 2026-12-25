@@ -4,22 +4,22 @@ import * as React from "react";
 import Link from "next/link";
 import { Coins, ExternalLink, Eye, EyeOff, MoreHorizontal, PackageOpen, Pencil, Star, StarOff } from "lucide-react";
 import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
+import { Button } from "@/features/admin/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import { cn } from "@/lib/utils";
+} from "@/features/admin/ui/dropdown-menu";
+import { offline } from "@/features/admin/ui/offline";
 import { setProductActive, setProductFeatured } from "./actions";
 import { PriceDialog } from "./price-dialog";
 import type { RowProduct } from "./stock";
 import { StockDialog } from "./stock-dialog";
 
-/** 44px rows on a phone — this menu is the only way to reach these actions. */
-const ITEM = cn("min-h-11 text-sm md:min-h-9");
+/** 44px rows on a phone: this menu is the only way to reach these actions. */
+const ITEM = "max-md:min-h-11";
 
 /**
  * Everything an operator does to a product on an ordinary day, on its row
@@ -49,7 +49,7 @@ export function ProductRowActions({
   async function run(action: () => Promise<{ ok: true } | { error: string }>, success: string) {
     setBusy(true);
     try {
-      const r = await action();
+      const r = await action().catch(offline);
       if ("error" in r) toast.error(r.error);
       else toast.success(success);
     } finally {
@@ -67,12 +67,12 @@ export function ProductRowActions({
               Үйлдэл
             </Button>
           ) : (
-            <Button variant="ghost" size="icon" aria-label={`${product.name} — үйлдэл`} className="size-9" disabled={busy}>
+            <Button variant="ghost" size="icon" aria-label={`${product.name} — үйлдэл`} disabled={busy}>
               <MoreHorizontal />
             </Button>
           )}
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="min-w-56">
+        <DropdownMenuContent align="end">
           <DropdownMenuItem onSelect={openLater(() => setPricing(true))} disabled={noVariants} className={ITEM}>
             <Coins />
             Үнэ засах

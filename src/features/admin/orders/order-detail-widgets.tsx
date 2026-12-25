@@ -1,83 +1,56 @@
 "use client";
 
-import { Check, Copy, NotebookPen } from "lucide-react";
+import { Printer, StickyNote } from "lucide-react";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
-import { Textarea } from "@/components/ui/input";
-import { Sheet, SheetContent } from "@/components/ui/sheet";
+import { Button } from "@/features/admin/ui/button";
+import { Dialog, DialogContent } from "@/features/admin/ui/dialog";
+import { Textarea } from "@/features/admin/ui/input";
+import { offline } from "@/features/admin/ui/offline";
 import { formatDateTime } from "@/lib/format";
-import { cn } from "@/lib/utils";
 import { saveOrderAdminNote } from "../actions";
 
-/** A labelled value with a copy button (✓ for 1.6 s), as on Vonscent's contact card. */
-export function CopyRow({ label, value, copyText, multiline }: { label: string; value: React.ReactNode; copyText: string; multiline?: boolean }) {
-  const [done, setDone] = useState(false);
-  return (
-    <div className="flex items-start justify-between gap-3 py-2">
-      <div className="flex min-w-0 flex-col">
-        <span className="text-xs text-muted-foreground">{label}</span>
-        <span className={cn("text-[15px]", multiline && "whitespace-pre-line")}>{value}</span>
-      </div>
-      <button
-        type="button"
-        aria-label={`${label} хуулах`}
-        className="flex size-9 shrink-0 items-center justify-center rounded hover:bg-muted"
-        onClick={async () => {
-          try {
-            await navigator.clipboard.writeText(copyText);
-            setDone(true);
-            setTimeout(() => setDone(false), 1600);
-          } catch {
-            toast.error("Хуулж чадсангүй");
-          }
-        }}
-      >
-        {done ? <Check className="size-4 text-success" aria-hidden /> : <Copy className="size-4" aria-hidden />}
-      </button>
-    </div>
-  );
-}
+const NOTE_MAX = 2000;
 
-/** Floating «Тэмдэглэл» button + dialog: one internal note per order, staff only. */
-export function AdminNoteButton({ orderId, initial }: { orderId: string; initial: { note: string; updatedAt: string } | null }) {
+/** «Тэмдэглэл», always at the bottom right: one internal note per order, staff only. Filled while there is one. */
+export function AdminNoteButton({ orderId, note, updatedAt }: { orderId: string; note: string; updatedAt: string | null }) {
   const [open, setOpen] = useState(false);
-  const [value, setValue] = useState(initial?.note ?? "");
-  const [saved, setSaved] = useState(initial?.note ?? "");
+  const [value, setValue] = useState(note);
   const [pending, start] = useTransition();
   return (
     <>
-      <button
+      <Button
         type="button"
-        onClick={() => setOpen(true)}
-        className="fixed bottom-5 right-5 z-30 flex items-center gap-2 rounded-full border bg-background px-4 py-3 text-sm font-semibold shadow-lg hover:bg-muted"
+        variant={note ? "primary" : "secondary"}
+        aria-label={note ? "Админы тэмдэглэл (тэмдэглэлтэй)" : "Админы тэмдэглэл"}
+        onClick={() => {
+          setValue(note);
+          setOpen(true);
+        }}
+        className="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] right-4 z-30 h-12 rounded-full px-4 shadow-lift lg:right-8 [&_svg]:size-5"
       >
-        <NotebookPen className="size-4" aria-hidden />
+        <span className="relative">
+          <StickyNote aria-hidden />
+          {note ? <span aria-hidden className="absolute -right-1 -top-1 size-2.5 rounded-full bg-danger ring-2 ring-cta" /> : null}
+        </span>
         Тэмдэглэл
-        {saved ? <span className="size-2 rounded-full bg-danger" aria-label="тэмдэглэлтэй" /> : null}
-      </button>
-      <Sheet open={open} onOpenChange={setOpen}>
+      </Button>
+      <Dialog open={open} onOpenChange={setOpen}>
         {open ? (
-          <SheetContent side="center" title="Админы тэмдэглэл" description="Зөвхөн ажилтанд харагдана.">
-            <div className="flex flex-col gap-3 p-5">
-              <p className="text-sm text-muted-foreground">Зөвхөн ажилтанд харагдана.</p>
-              <Textarea rows={6} maxLength={2000} value={value} onChange={(e) => setValue(e.target.value)} placeholder="Хэрэглэгчтэй ярьсан, онцгой хүсэлт гэх мэт" />
-              <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
-                <span>{initial?.updatedAt ? `Сүүлд засварласан: ${formatDateTime(initial.updatedAt)}` : ""}</span>
-                <span>{value.length}/2000</span>
-              </div>
-              <div className="flex justify-end gap-2">
-                <Button variant="ghost" onClick={() => setOpen(false)}>
-                  Хаах
-                </Button>
+          <DialogContent
+            title="Админы тэмдэглэл"
+            description="Зөвхөн ажилтанд харагдана."
+            footer={
+              <div className="flex w-full items-center justify-between gap-3">
+                <p className="text-xs text-muted-foreground">{updatedAt ? `Сүүлд засварласан: ${formatDateTime(updatedAt)}` : "Тэмдэглэл хараахан байхгүй."}</p>
                 <Button
-                  disabled={pending || value.trim() === saved.trim()}
+                  loading={pending}
+                  disabled={value.trim() === note.trim()}
                   onClick={() =>
                     start(async () => {
-                      const r = await saveOrderAdminNote(orderId, value);
+                      const r = await saveOrderAdminNote(orderId, value).catch(offline);
                       if ("error" in r) return void toast.error(r.error);
-                      setSaved(value.trim());
-                      toast.success(value.trim() ? "Тэмдэглэл хадгалагдлаа" : "Тэмдэглэл устгагдлаа");
+                      toast.success(value.trim() ? "Тэмдэглэл хадгалагдлаа." : "Тэмдэглэл устлаа.");
                       setOpen(false);
                     })
                   }
@@ -85,18 +58,27 @@ export function AdminNoteButton({ orderId, initial }: { orderId: string; initial
                   Хадгалах
                 </Button>
               </div>
-            </div>
-          </SheetContent>
+            }
+          >
+            <Textarea
+              rows={5}
+              maxLength={NOTE_MAX}
+              value={value}
+              onChange={(e) => setValue(e.target.value)}
+              aria-label="Админы тэмдэглэл"
+              placeholder="Ж: Харилцагчтай ярьсан, орой 6 цагаас хойш хүлээж авна."
+            />
+          </DialogContent>
         ) : null}
-      </Sheet>
+      </Dialog>
     </>
   );
 }
 
 export function PrintButton() {
   return (
-    <Button variant="outline" onClick={() => window.print()} className="print:hidden">
-      Хэвлэх
+    <Button onClick={() => window.print()} className="print:hidden">
+      <Printer /> Хэвлэх
     </Button>
   );
 }

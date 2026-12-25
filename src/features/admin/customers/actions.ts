@@ -5,6 +5,7 @@ import { z } from "zod";
 import { requireRole } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
+import { loyaltySettingsSchema, type LoyaltySettingsInput } from "./loyalty-schema";
 
 type Result = { ok: true } | { error: string };
 
@@ -71,16 +72,7 @@ export async function setCustomerRole(input: { userId: string; role: string }): 
   return { ok: true };
 }
 
-const loyaltySettingsSchema = z.object({
-  earnPercent: z.coerce
-    .number({ error: "Хувь тоо байна" })
-    .min(0, "0-ээс бага байж болохгүй")
-    .max(50, "50%-аас их байж болохгүй")
-    .refine((v) => Math.abs(Math.round(v * 100) - v * 100) < 1e-6, "Хамгийн ихдээ 2 орон бутархай"),
-  pointValue: z.coerce.number({ error: "Тоо байна" }).int("Бүхэл тоо байна").min(1, "Хамгийн багадаа 1").max(1000, "Хэт их байна"),
-});
-
-export async function updateLoyaltySettings(input: { earnPercent: number | string; pointValue: number | string }): Promise<Result> {
+export async function updateLoyaltySettings(input: LoyaltySettingsInput): Promise<Result> {
   await requireRole(["super_admin"]);
   const parsed = loyaltySettingsSchema.safeParse(input);
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Буруу утга" };

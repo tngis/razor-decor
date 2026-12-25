@@ -1,7 +1,7 @@
 import "server-only";
 import { variantLabel } from "@/features/admin/catalog-ops/variant-label";
 import { createClient } from "@/lib/supabase/server";
-import { toUbInput, type OtherEvent, type PickerProduct, type SaleEventInput } from "./schema";
+import { discountRange, toUbInput, type OtherEvent, type PickerProduct, type SaleEventInput } from "./schema";
 
 // All reads here run with the staff session (RLS: staff read everything).
 
@@ -28,20 +28,31 @@ type ItemRow = {
 
 const ITEM_SELECT = "event_id, product_id, variant_id, discount_type, value, variant:product_variants(product_id)";
 
-export async function listSaleEvents() {
+/** An event with how many products are in it, by how much («10–20%»), and how many order lines were sold at its prices. */
+export type SaleEventListRow = SaleEventRow & { products: number; discount: string | null; orderLines: number };
+
+export async function listSaleEvents(): Promise<{ events: SaleEventListRow[]; error: string | null }> {
   const supabase = await createClient();
   const [{ data: events, error }, { data: items }, { data: used }] = await Promise.all([
     supabase.from("sale_events").select("*").order("starts_at", { ascending: false }),
-    supabase.from("sale_event_items").select("event_id, product_id, variant_id"),
+    supabase.from("sale_event_items").select(ITEM_SELECT),
     supabase.from("order_items").select("sale_event_id").not("sale_event_id", "is", null),
   ]);
-  if (error) return { events: [] as (SaleEventRow & { itemCount: number; orderLines: number })[], error: error.message };
-  const count = new Map<string, number>();
-  for (const i of items ?? []) count.set(i.event_id, (count.get(i.event_id) ?? 0) + 1);
+  if (error) return { events: [], error: error.message };
+  const byEvent = new Map<string, ItemRow[]>();
+  for (const i of (items ?? []) as unknown as ItemRow[]) byEvent.set(i.event_id, [...(byEvent.get(i.event_id) ?? []), i]);
   const orders = new Map<string, number>();
   for (const o of (used ?? []) as { sale_event_id: string }[]) orders.set(o.sale_event_id, (orders.get(o.sale_event_id) ?? 0) + 1);
   return {
-    events: (events as SaleEventRow[]).map((e) => ({ ...e, itemCount: count.get(e.id) ?? 0, orderLines: orders.get(e.id) ?? 0 })),
+    events: (events as SaleEventRow[]).map((e) => {
+      const mine = byEvent.get(e.id) ?? [];
+      return {
+        ...e,
+        products: new Set(mine.map((i) => i.product_id ?? i.variant?.product_id)).size,
+        discount: discountRange(mine),
+        orderLines: orders.get(e.id) ?? 0,
+      };
+    }),
     error: null,
   };
 }
@@ -49,10 +60,12 @@ export async function listSaleEvents() {
 /** Event as form input (items grouped per product), or null. */
 export async function getSaleEventInput(id: string): Promise<{ input: SaleEventInput; row: SaleEventRow } | null> {
   const supabase = await createClient();
-  const [{ data: e }, { data: items }] = await Promise.all([
+  const [{ data: e, error }, { data: items, error: itemsError }] = await Promise.all([
     supabase.from("sale_events").select("*").eq("id", id).maybeSingle(),
     supabase.from("sale_event_items").select(ITEM_SELECT).eq("event_id", id).order("created_at"),
   ]);
+  // Without its products the event would be saved as having none.
+  if (error ?? itemsError) throw error ?? itemsError;
   if (!e) return null;
   const row = e as SaleEventRow;
   const groups = new Map<string, SaleEventInput["items"][number]>();
@@ -86,25 +99,26 @@ export async function getSaleEventInput(id: string): Promise<{ input: SaleEventI
 
 export async function getPickerProducts(): Promise<PickerProduct[]> {
   const supabase = await createClient();
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from("products")
     .select(
-      "id, name, kind, is_active, options:product_options(name, position), images:product_images(url, position), variants:product_variants(id, sku, options, price, is_active)",
+      "id, name, is_active, category:categories(name), options:product_options(name, position), images:product_images(url, position), variants:product_variants(id, sku, options, price, is_active)",
     )
     .order("name");
+  if (error) throw error;
   type Row = {
     id: string;
     name: string;
-    kind: "standard" | "plate";
     is_active: boolean;
+    category: { name: string } | null;
     options: { name: string; position: number }[];
     images: { url: string; position: number }[];
     variants: { id: string; sku: string; options: Record<string, string>; price: number; is_active: boolean }[];
   };
-  return ((data ?? []) as Row[]).map((p) => ({
+  return ((data ?? []) as unknown as Row[]).map((p) => ({
     id: p.id,
     name: p.name,
-    kind: p.kind,
+    category: p.category?.name ?? null,
     isActive: p.is_active,
     imageUrl: [...p.images].sort((a, b) => a.position - b.position)[0]?.url ?? null,
     variants: [...p.variants]

@@ -1,11 +1,13 @@
 @import "tailwindcss";
+@import "./admin.css";
 
 @custom-variant dark (&:where(.dark, .dark *));
-/* On an admin page. Looked up from the root, so it also holds in dialogs and menus, which open outside the layout. */
-@custom-variant admin (:root:has([data-admin]) &);
 
-/* Razor Decor: black & white, industrial. Tokens follow the approved design. */
-:root {
+/* Razor Decor: black & white, industrial. Tokens follow the approved design.
+   `.shop-look` is a piece of the shop shown inside the admin, whose own
+   colours are set on the root (admin.css). */
+:root,
+.shop-look {
   --background: #ffffff;
   --foreground: #111111;
   --muted: #f3f3f1;
@@ -22,9 +24,12 @@
   /* How dark and how light the liquid metal of the logo and outlines gets (0..1), so both stand out from the page. */
   --metal-dark: 0.03;
   --metal-light: 0.5;
+  /* `rounded`: sharp in the shop, larger in the admin (admin.css). */
+  --corner: 4px;
 }
 
-.dark {
+.dark,
+.dark .shop-look {
   --background: #0e0e0d;
   --foreground: #f5f5f2;
   --muted: #1c1c1a;
@@ -55,7 +60,7 @@
   --font-sans: var(--font-inter), system-ui, sans-serif;
   /* Headings, prices and the logo: the same font for now, kept apart so they can change on their own. */
   --font-display: var(--font-inter), system-ui, sans-serif;
-  --radius-DEFAULT: 4px;
+  --radius-DEFAULT: var(--corner);
   --animate-fade-in: fade-in 0.15s ease-out;
   --animate-page-in: fade-in 0.25s ease-out;
   --animate-search-open: search-open 0.2s ease-out;
@@ -64,8 +69,8 @@
 
 /* The main button: polished silver, the same in both themes. Two layers: a
    glint that sweeps across on hover, over brushed metal with a bright band.
-   In the shop liquid metal is drawn over it; this is what shows before that
-   is ready and without WebGL. Buttons in the admin are flat instead (btn-flat). */
+   Liquid metal is drawn over it; this is what shows before that is ready and
+   without WebGL. */
 @utility btn-silver {
   color: #111111;
   background-color: #cfcfcb;
@@ -94,22 +99,6 @@
     background: none;
     box-shadow: 0 1px 3px rgb(0 0 0 / 0.18);
     text-shadow: 0 0 3px rgb(255 255 255 / 0.6);
-  }
-}
-
-/* The main button in the admin: one plain colour, black in the light theme and white in the dark. */
-@utility btn-flat {
-  color: var(--background);
-  background: var(--foreground);
-  box-shadow: none;
-  text-shadow: none;
-  @media (hover: hover) {
-    &:hover {
-      background: color-mix(in srgb, var(--foreground) 85%, var(--background));
-    }
-  }
-  &:active {
-    filter: none;
   }
 }
 

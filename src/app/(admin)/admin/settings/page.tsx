@@ -1,11 +1,10 @@
-import Link from "next/link";
 import { ReservationSettingsForm, StoreSettingsForm } from "@/features/admin/content/settings-forms";
 import { BlackoutEditor } from "@/features/admin/delivery/blackout-editor";
 import { ZoneEditor } from "@/features/admin/delivery/zone-editor";
-import { normalizeBlackout } from "@/lib/delivery";
-import { parseShipping } from "@/lib/geo/zone";
+import { PageHeader } from "@/features/admin/ui/page-header";
 import { requireRole } from "@/lib/auth";
-import { formatDateTime } from "@/lib/format";
+import { DELIVERY_BLACKOUT_KEY, normalizeBlackout } from "@/lib/delivery";
+import { parseShipping } from "@/lib/geo/zone";
 import { createClient } from "@/lib/supabase/server";
 
 export const metadata = { title: "Тохиргоо" };
@@ -17,47 +16,31 @@ const obj = (v: unknown): Obj => (v && typeof v === "object" && !Array.isArray(v
 export default async function AdminSettingsPage() {
   await requireRole(["super_admin"]);
   const supabase = await createClient();
-  const { data } = await supabase.from("settings").select("key, value, updated_at");
-  const byKey = new Map((data ?? []).map((r) => [r.key as string, r as { key: string; value: unknown; updated_at: string }]));
-
-  const store = obj(byKey.get("store")?.value);
-  const shipping = parseShipping(byKey.get("shipping")?.value);
-  const blackout = normalizeBlackout(byKey.get("deliveryBlackout")?.value);
-  const reservation = obj(byKey.get("reservation")?.value);
-  const loyalty = byKey.get("loyalty");
-
-  const updated = (key: string) => {
-    const at = byKey.get(key)?.updated_at;
-    return at ? <p className="-mt-2 text-xs text-muted-foreground">Шинэчилсэн: {formatDateTime(at)}</p> : null;
+  const { data, error } = await supabase.from("settings").select("key, value, updated_at");
+  // Empty fields would look like empty settings, and be saved as such.
+  if (error) throw error;
+  const setting = (key: string) => {
+    const row = data?.find((r) => r.key === key);
+    return { value: row?.value as unknown, savedAt: row?.updated_at as string | undefined };
   };
 
+  const store = setting("store");
+  const shipping = setting("shipping");
+  const blackout = setting(DELIVERY_BLACKOUT_KEY);
+  const reservation = setting("reservation");
+  const shop = obj(store.value);
+  const ttl = obj(reservation.value).ttl_minutes;
+
   return (
-    <div className="flex max-w-4xl flex-col gap-6">
-      <h1 className="text-3xl font-bold">Тохиргоо</h1>
-
+    <div className="space-y-6">
+      <PageHeader title="Тохиргоо" />
       <StoreSettingsForm
-        initial={{ name: str(store.name) || "Razor Decor", phone: str(store.phone), email: str(store.email), address: str(store.address), hours: str(store.hours) }}
+        savedAt={store.savedAt}
+        initial={{ name: str(shop.name) || "Razor Decor", phone: str(shop.phone), email: str(shop.email), address: str(shop.address), hours: str(shop.hours) }}
       />
-      {updated("store")}
-
-      <ZoneEditor initial={shipping} />
-      {updated("shipping")}
-
-      <BlackoutEditor initial={blackout} />
-      {updated("deliveryBlackout")}
-
-      <ReservationSettingsForm initial={{ ttl_minutes: Number.isInteger(reservation.ttl_minutes) ? (reservation.ttl_minutes as number) : 30 }} />
-      {updated("reservation")}
-
-      {loyalty ? (
-        <section className="flex flex-col gap-2 rounded border p-5">
-          <h2 className="text-xl font-semibold">Loyalty</h2>
-          <p className="text-sm text-muted-foreground">
-            <Link href="/admin/loyalty" className="underline">Loyalty</Link> хэсгээс засна.
-          </p>
-          <pre className="overflow-x-auto rounded bg-muted p-3 text-xs">{JSON.stringify(loyalty.value, null, 2)}</pre>
-        </section>
-      ) : null}
+      <ReservationSettingsForm savedAt={reservation.savedAt} initial={{ ttl_minutes: Number.isInteger(ttl) ? (ttl as number) : 30 }} />
+      <BlackoutEditor savedAt={blackout.savedAt} initial={normalizeBlackout(blackout.value)} now={new Date().toISOString()} />
+      <ZoneEditor savedAt={shipping.savedAt} initial={parseShipping(shipping.value)} />
     </div>
   );
 }

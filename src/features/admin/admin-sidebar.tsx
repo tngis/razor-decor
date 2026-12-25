@@ -7,8 +7,6 @@ import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, Menu, PanelLeftClose, PanelLeftOpen, Store } from "lucide-react";
 import { Logo } from "@/components/layout/logo";
 import { ThemeSwitcher } from "@/components/layout/theme-switcher";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { Sheet, SheetClose, SheetContent, SheetTrigger } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
 import type { Role } from "@/types/domain";
 import {
@@ -20,6 +18,8 @@ import {
   type AdminNavLink,
   type SidebarBadges,
 } from "./nav";
+import { Dialog, DialogClose, DialogTrigger, DrawerContent } from "./ui/dialog";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "./ui/dropdown-menu";
 
 /** Ширээний багана icon-only болж хураагдсан эсэх (хэрэглэгч бүрийн тохиргоо). */
 const COLLAPSED_KEY = "admin-nav-collapsed";
@@ -97,6 +97,11 @@ function RailGroup({
     closeTimer.current = setTimeout(() => setOpen(false), RAIL_CLOSE_DELAY);
   };
   React.useEffect(() => cancelClose, []);
+  // Хулганаар нээхэд курсор бичиж байсан талбартаа үлдэнэ.
+  const byMouse = React.useRef(false);
+  const writing = React.useRef<HTMLElement | null>(null);
+  const goOnWriting = () => writing.current?.focus({ preventScroll: true });
+  const justOpened = React.useRef(false);
 
   const active = links.some((l) => isActive(pathname, l.href));
   const badgeTotal = links.reduce((sum, l) => sum + (l.badge ? badges[l.badge] : 0), 0);
@@ -105,13 +110,26 @@ function RailGroup({
 
   return (
     // `modal={false}` — hover-оор нээгдсэн цонх хуудасны бусад хэсгийг түгжихгүй.
-    <DropdownMenu open={open} onOpenChange={setOpen} modal={false}>
+    <DropdownMenu
+      open={open}
+      onOpenChange={(next) => {
+        if (next) {
+          byMouse.current = justOpened.current = false;
+          writing.current = null;
+        }
+        setOpen(next);
+      }}
+      modal={false}
+    >
       <DropdownMenuTrigger
         aria-label={title}
         title={title}
         onPointerEnter={(e) => {
           if (!isMouse(e)) return;
           cancelClose();
+          if (open) return;
+          byMouse.current = justOpened.current = true;
+          writing.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
           setOpen(true);
         }}
         onPointerLeave={(e) => isMouse(e) && scheduleClose()}
@@ -121,8 +139,8 @@ function RailGroup({
         }}
         className={cn(
           "relative flex min-h-10 items-center justify-center rounded-md outline-none transition-colors",
-          "focus-visible:ring-2 focus-visible:ring-foreground",
-          active || open ? "bg-muted text-foreground" : "text-muted-foreground hover:bg-muted hover:text-foreground",
+          "focus-visible:ring-2 focus-visible:ring-ring",
+          active || open ? "bg-secondary text-foreground" : "text-muted-foreground hover:bg-accent hover:text-foreground",
         )}
       >
         <Icon className="size-4" />
@@ -134,9 +152,22 @@ function RailGroup({
         sideOffset={8}
         className="min-w-52"
         onPointerEnter={cancelClose}
-        onPointerLeave={(e) => isMouse(e) && scheduleClose()}
-        // Hover-оор нээхэд фокус цонх руу үсрэхгүй.
-        onCloseAutoFocus={(e) => e.preventDefault()}
+        // Radix цонхоо нээмэгц, мөн хулгана мөр дээгүүр өнгөрөхөд фокусыг авдаг.
+        onFocus={() => {
+          if (justOpened.current) goOnWriting();
+          justOpened.current = false;
+        }}
+        onPointerLeave={(e) => {
+          if (!isMouse(e)) return;
+          goOnWriting();
+          scheduleClose();
+        }}
+        onFocusOutside={(e) => byMouse.current && e.preventDefault()}
+        onCloseAutoFocus={(e) => {
+          if (!byMouse.current) return;
+          e.preventDefault();
+          if (document.activeElement === document.body) goOnWriting();
+        }}
       >
         <p className="px-3 pb-1 pt-1.5 text-[11px] font-semibold uppercase tracking-[0.15em] text-muted-foreground">
           {title}
@@ -145,11 +176,11 @@ function RailGroup({
           const linkActive = isActive(pathname, l.href);
           const count = l.badge ? badges[l.badge] : 0;
           return (
-            <DropdownMenuItem key={l.href} asChild className="text-sm">
+            <DropdownMenuItem key={l.href} asChild>
               <Link
                 href={l.href}
                 aria-current={linkActive ? "page" : undefined}
-                className={cn(linkActive && "bg-muted font-medium")}
+                className={cn(linkActive && "bg-secondary font-medium")}
               >
                 <l.icon className="size-4" />
                 {l.label}
@@ -232,7 +263,7 @@ export function AdminSidebar({ role }: { role: Role }) {
         className={cn(
           "flex min-h-11 shrink-0 items-center gap-3 rounded-md px-3 py-2.5 text-sm transition-colors lg:min-h-0",
           iconOnly && "relative justify-center px-0",
-          active ? "bg-muted font-medium text-foreground" : "text-muted-foreground hover:bg-muted hover:text-foreground",
+          active ? "bg-secondary font-medium text-foreground" : "text-muted-foreground hover:bg-accent hover:text-foreground",
         )}
       >
         <l.icon className="size-4 shrink-0" />
@@ -246,9 +277,9 @@ export function AdminSidebar({ role }: { role: Role }) {
       </Link>
     );
     return close ? (
-      <SheetClose asChild key={l.href}>
+      <DialogClose asChild key={l.href}>
         {link}
-      </SheetClose>
+      </DialogClose>
     ) : (
       link
     );
@@ -307,7 +338,7 @@ export function AdminSidebar({ role }: { role: Role }) {
       href="/"
       title={iconOnly ? "Дэлгүүр рүү буцах" : undefined}
       className={cn(
-        "flex items-center gap-3 rounded-md py-2.5 text-sm text-muted-foreground hover:bg-muted hover:text-foreground",
+        "flex items-center gap-3 rounded-md py-2.5 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground",
         iconOnly ? "justify-center" : "px-3",
       )}
     >
@@ -322,83 +353,80 @@ export function AdminSidebar({ role }: { role: Role }) {
   return (
     <aside
       className={cn(
-        "sticky top-0 z-40 border-b bg-background lg:flex lg:h-svh lg:shrink-0 lg:flex-col lg:border-b-0 lg:border-r print:hidden",
+        "sticky top-0 z-40 bg-card lg:flex lg:h-svh lg:shrink-0 lg:flex-col print:hidden",
         collapsed ? "lg:w-16" : "lg:w-60",
       )}
     >
       {/* ── Mobile: top bar + slide-in sheet ── */}
       <div className="flex h-14 items-center gap-2 px-3 lg:hidden">
-        <Sheet>
-          <SheetTrigger asChild>
-            <button
-              type="button"
-              className="flex size-11 items-center justify-center rounded-md hover:bg-muted"
-              aria-label="Цэс нээх"
-            >
-              <Menu className="size-5" />
-            </button>
-          </SheetTrigger>
-          <SheetContent
+        <Dialog>
+          <DialogTrigger
+            type="button"
+            className="flex size-11 items-center justify-center rounded-md transition-colors hover:bg-accent"
+            aria-label="Цэс нээх"
+          >
+            <Menu className="size-5" />
+          </DialogTrigger>
+          <DrawerContent
             side="left"
             title="Админ цэс"
             heading={
-              <span className="flex items-baseline gap-2">
+              <span className="flex items-center gap-2">
                 <Logo className="text-xl!" />
                 <span className="text-xs font-medium text-muted-foreground">admin</span>
               </span>
             }
+            bodyClassName="flex flex-col overflow-hidden px-4 pb-[max(env(safe-area-inset-bottom),1rem)]"
           >
-            <div className="flex h-full flex-col px-4 pb-4">
-              {/* Зөвхөн энэ хэсэг гүйнэ — «Загвар» ба «Дэлгүүр рүү буцах» доор үргэлж харагдана. */}
-              <div className="-mx-4 min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pt-4">
-                <div className="mb-2 grid grid-cols-3 gap-2">
-                  {ADMIN_QUICK.map((q) => {
-                    const badgeCount = q.badge ? badges[q.badge] : 0;
-                    const active = isActive(pathname, q.href);
-                    return (
-                      <SheetClose asChild key={q.href}>
-                        <Link
-                          href={q.href}
-                          aria-current={active ? "page" : undefined}
-                          className={cn(
-                            "relative flex flex-col items-center justify-center gap-1.5 rounded-lg px-1 py-3 text-center text-xs/tight font-medium transition-colors",
-                            active ? "bg-muted" : "bg-muted/50 hover:bg-muted",
-                          )}
-                        >
-                          <q.icon className="size-5" />
-                          {q.label}
-                          {badgeCount > 0 && q.badge && (
-                            <span className={cn("absolute right-1.5 top-1.5", BADGE_PILL)}>
-                              {badgeCount}
-                              <span className="sr-only"> {BADGE_LABEL[q.badge]}</span>
-                            </span>
-                          )}
-                        </Link>
-                      </SheetClose>
-                    );
-                  })}
-                </div>
-
-                <nav aria-label="Админ цэс" className="flex flex-col gap-1">
-                  {renderGroups(true)}
-                </nav>
+            {/* Зөвхөн энэ хэсэг гүйнэ — «Загвар» ба «Дэлгүүр рүү буцах» доор үргэлж харагдана. */}
+            <div className="-mx-4 min-h-0 flex-1 overflow-y-auto overscroll-contain px-4">
+              <div className="mb-2 grid grid-cols-3 gap-2">
+                {ADMIN_QUICK.map((q) => {
+                  const badgeCount = q.badge ? badges[q.badge] : 0;
+                  const active = isActive(pathname, q.href);
+                  return (
+                    <DialogClose asChild key={q.href}>
+                      <Link
+                        href={q.href}
+                        aria-current={active ? "page" : undefined}
+                        className={cn(
+                          "relative flex flex-col items-center justify-center gap-1.5 rounded-lg px-1 py-3 text-center text-xs/tight font-medium transition-colors",
+                          active ? "bg-secondary" : "bg-secondary/50 hover:bg-accent",
+                        )}
+                      >
+                        <q.icon className="size-5" />
+                        {q.label}
+                        {badgeCount > 0 && q.badge && (
+                          <span className={cn("absolute right-1.5 top-1.5", BADGE_PILL)}>
+                            {badgeCount}
+                            <span className="sr-only"> {BADGE_LABEL[q.badge]}</span>
+                          </span>
+                        )}
+                      </Link>
+                    </DialogClose>
+                  );
+                })}
               </div>
 
-              <div className="mt-2 shrink-0 border-t pt-2">
-                <ThemeRow />
-                <SheetClose asChild>{storeLink()}</SheetClose>
-              </div>
+              <nav aria-label="Админ цэс" className="flex flex-col gap-1">
+                {renderGroups(true)}
+              </nav>
             </div>
-          </SheetContent>
-        </Sheet>
+
+            <div className="mt-2 shrink-0 pt-2">
+              <ThemeRow />
+              <DialogClose asChild>{storeLink()}</DialogClose>
+            </div>
+          </DrawerContent>
+        </Dialog>
         <span className="text-sm font-medium">{currentLabel}</span>
       </div>
 
       {/* ── Desktop: grouped accordion column ── */}
-      <div className={cn("hidden h-16 shrink-0 items-center lg:flex", collapsed ? "justify-center" : "pl-5 pr-3")}>
+      <div className={cn("hidden h-16 shrink-0 items-center lg:flex", collapsed ? "justify-center" : "pl-6 pr-3")}>
         {!collapsed && (
-          <span className="flex min-w-0 items-baseline gap-2">
-            <Logo className="text-lg!" />
+          <span className="flex min-w-0 items-center gap-2">
+            <Logo className="text-[15px]!" />
             <span className="text-xs font-medium text-muted-foreground">admin</span>
           </span>
         )}
@@ -408,7 +436,7 @@ export function AdminSidebar({ role }: { role: Role }) {
           aria-label={collapsed ? "Цэсийг дэлгэх" : "Цэсийг хураах"}
           title={collapsed ? "Цэсийг дэлгэх" : "Цэсийг хураах"}
           className={cn(
-            "flex size-9 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground",
+            "flex size-9 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground",
             !collapsed && "ml-auto",
           )}
         >
@@ -421,12 +449,12 @@ export function AdminSidebar({ role }: { role: Role }) {
         aria-label="Админ цэс"
         className={cn(
           "hidden flex-col gap-1 overflow-y-auto overscroll-contain lg:flex lg:min-h-0 lg:flex-1",
-          collapsed ? "px-2 [scrollbar-width:none]" : "px-3",
+          collapsed ? "no-scrollbar px-2" : "px-3",
         )}
       >
         {collapsed ? renderRail() : renderGroups()}
       </nav>
-      <div className={cn("mt-auto hidden shrink-0 space-y-1 border-t lg:block", collapsed ? "p-2" : "p-3")}>
+      <div className={cn("mt-auto hidden shrink-0 space-y-1 lg:block", collapsed ? "p-2" : "p-3")}>
         {/* Switch 64px-д багтахгүй — хураасан үед нуугдана. */}
         {!collapsed && <ThemeRow />}
         {storeLink(collapsed)}

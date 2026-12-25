@@ -1,11 +1,13 @@
 "use server";
 
+import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requireRole } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { SLUG_RE, slugify } from "./slug";
+import { stockErrorText } from "./stock-error";
 
 export type ActionResult = { ok: true; message?: string } | { error: string };
 
@@ -30,38 +32,41 @@ const tagSchema = z.object({
     .refine((s) => s === undefined || SLUG_RE.test(s), "Slug зөвхөн латин жижиг үсэг, тоо, зураас (-) агуулна"),
 });
 
-function tagError(code: string | undefined, message: string) {
-  if (code === "23505") return "Ийм slug-тай tag аль хэдийн байна";
-  return message;
+/** `field`: which of the two the message is about. */
+type TagError = { error: string; field?: "name" | "slug" };
+
+function tagError(e: { code?: string; message: string }): TagError {
+  // The slug is what has to be unique.
+  return e.code === "23505" ? { error: "Ийм шошго аль хэдийн байна.", field: "slug" } : { error: e.message };
 }
 
 export async function createTag(input: { name: string; slug?: string }): Promise<ActionResult> {
   await requireRole([...STAFF]);
   const parsed = tagSchema.safeParse(input);
   if (!parsed.success) return { error: firstIssue(parsed.error) };
-  const slug = parsed.data.slug ?? slugify(parsed.data.name);
-  if (!slug) return { error: "Slug үүсгэж чадсангүй. Гараар оруулна уу" };
+  // A name without a letter or a digit («★») has none of its own.
+  const slug = parsed.data.slug ?? (slugify(parsed.data.name) || `tag-${randomUUID().slice(0, 8)}`);
   const supabase = await createClient();
   const { error } = await supabase.from("tags").insert({ name: parsed.data.name, slug });
-  if (error) return { error: tagError(error.code, error.message) };
+  if (error) return tagError(error);
   revalidatePath("/admin/tags");
   return { ok: true };
 }
 
-export async function updateTag(input: { id: string; name: string; slug?: string }): Promise<ActionResult> {
+export async function updateTag(input: { id: string; name: string; slug?: string }): Promise<{ ok: true } | TagError> {
   await requireRole([...STAFF]);
   const parsed = tagSchema.extend({ id: z.guid() }).safeParse(input);
-  if (!parsed.success) return { error: firstIssue(parsed.error) };
+  if (!parsed.success) return { error: firstIssue(parsed.error), field: parsed.error.issues[0]?.path[0] === "slug" ? "slug" : "name" };
   const slug = parsed.data.slug ?? slugify(parsed.data.name);
-  if (!slug) return { error: "Slug оруулна уу" };
+  if (!slug) return { error: "Slug оруулна уу", field: "slug" };
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("tags")
     .update({ name: parsed.data.name, slug })
     .eq("id", parsed.data.id)
     .select("id");
-  if (error) return { error: tagError(error.code, error.message) };
-  if (!data?.length) return { error: "Tag олдсонгүй" };
+  if (error) return tagError(error);
+  if (!data?.length) return { error: "Шошго олдсонгүй" };
   revalidatePath("/admin/tags");
   return { ok: true };
 }
@@ -69,12 +74,12 @@ export async function updateTag(input: { id: string; name: string; slug?: string
 export async function deleteTag(id: string): Promise<ActionResult> {
   await requireRole([...STAFF]);
   const parsed = z.guid().safeParse(id);
-  if (!parsed.success) return { error: "Буруу tag" };
+  if (!parsed.success) return { error: "Буруу шошго" };
   const supabase = await createClient();
   // product_tags rows are removed by ON DELETE CASCADE.
   const { data, error } = await supabase.from("tags").delete().eq("id", parsed.data).select("id");
   if (error) return { error: error.message };
-  if (!data?.length) return { error: "Tag олдсонгүй" };
+  if (!data?.length) return { error: "Шошго олдсонгүй" };
   revalidatePath("/admin/tags");
   return { ok: true };
 }
@@ -92,28 +97,6 @@ const adjustSchema = z
   })
   .refine((v) => v.mode === "delta" || v.value >= 0, { message: "Үлдэгдэл сөрөг байж болохгүй" })
   .refine((v) => v.mode === "set" || v.value !== 0, { message: "0-ээс өөр тоо оруулна уу" });
-
-function adjustError(message: string): string {
-  const [code, arg] = message.split(":");
-  switch (code) {
-    case "FORBIDDEN":
-      return "Эрх хүрэхгүй байна";
-    case "NOTE_REQUIRED":
-      return "Тайлбар заавал бичнэ үү";
-    case "VARIANT_NOT_FOUND":
-      return "Variant олдсонгүй";
-    case "STOCK_CHANGED":
-      return `Үлдэгдэл энэ хооронд өөрчлөгдсөн (одоо ${arg}). Хуудсыг шинэчлээд дахин оролдоно уу`;
-    case "NEGATIVE_STOCK":
-      return "Үлдэгдэл 0-ээс бага болох боломжгүй";
-    case "BELOW_RESERVED":
-      return `Төлбөр хүлээж буй захиалгад ${arg} ширхэг түгжигдсэн байна. Үлдэгдэл үүнээс бага болох боломжгүй`;
-    case "NO_CHANGE":
-      return "Үлдэгдэл өөрчлөгдөхгүй байна";
-    default:
-      return message;
-  }
-}
 
 export async function adjustStock(input: {
   variantId: string;
@@ -135,9 +118,10 @@ export async function adjustStock(input: {
     p_note: a.note,
     p_expected_stock: a.mode === "set" ? (a.expectedStock ?? null) : null,
   });
-  if (error) return { error: adjustError(error.message) };
+  if (error) return { error: stockErrorText(error.message) };
   const row = (Array.isArray(data) ? data[0] : data) as { stock_after: number; delta: number } | undefined;
   revalidatePath("/admin/products");
+  revalidatePath("/admin/products/[id]", "page");
   return { ok: true, message: row ? `Үлдэгдэл ${row.stock_after} (${row.delta > 0 ? "+" : ""}${row.delta})` : undefined };
 }
 
@@ -154,7 +138,7 @@ export type StockHistoryRow = {
 /** The last few adjustments of one variant, for the stock dialog. */
 export async function getStockHistory(variantId: string): Promise<{ ok: true; rows: StockHistoryRow[] } | { error: string }> {
   await requireRole([...STAFF]);
-  if (!z.guid().safeParse(variantId).success) return { error: "Variant олдсонгүй" };
+  if (!z.guid().safeParse(variantId).success) return { error: "Хувилбар олдсонгүй" };
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("inventory_adjustments")

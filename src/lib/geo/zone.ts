@@ -13,7 +13,7 @@ import { UB_NAME, adm2CodeFor } from "./locations";
 export const zoneSchema = z.object({
   code: z.string().trim().min(1).max(8),
   name: z.string().trim().min(1, "Бүсийн нэр хоосон").max(60),
-  fee: z.number().int().min(0).max(1_000_000),
+  fee: z.number().int().min(0).max(1_000_000, "1,000,000₮-өөс ихгүй"),
   deliverable: z.boolean(),
   remote: z.boolean(),
   areas: z.array(z.string().regex(/^MN\d{2,4}(:\d{1,2})?$/)).max(800).default([]),
@@ -23,7 +23,7 @@ export const shippingSettingsSchema = z.object({
   zones: z.array(zoneSchema).min(1).max(12),
   pickup: z.object({
     enabled: z.boolean(),
-    label: z.string().trim().min(1).max(80),
+    label: z.string().trim().min(1, "Нэр оруулна уу").max(80),
     note: z.string().trim().max(300).default(""),
   }),
 });

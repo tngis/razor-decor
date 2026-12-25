@@ -1,57 +1,65 @@
+import { MessageSquareText } from "lucide-react";
 import Link from "next/link";
-import { Button } from "@/components/ui/button";
-import { Input, Select } from "@/components/ui/input";
-import { isOneOf, REVIEW_STATUS_LABEL, REVIEW_STATUSES, type ReviewStatus } from "@/features/admin/moderation/labels";
+import { firstParam } from "@/features/admin/finance/range";
+import { likeTerm } from "@/features/admin/like-term";
+import { REVIEW_STATUS_LABEL, REVIEW_STATUSES, isOneOf } from "@/features/admin/moderation/labels";
 import { ReviewsList, type AdminReviewRow } from "@/features/admin/moderation/reviews-list";
+import { ReviewsToolbar } from "@/features/admin/moderation/reviews-toolbar";
 import { signCustomerUploads } from "@/features/admin/moderation/storage";
+import { Button } from "@/features/admin/ui/button";
+import { Card } from "@/features/admin/ui/card";
+import { EmptyState } from "@/features/admin/ui/empty-state";
+import { FilterPanel } from "@/features/admin/ui/filter-chip";
+import { PageHeader } from "@/features/admin/ui/page-header";
+import { Pager, leaveEmptyPage, makeHref } from "@/features/admin/ui/pager";
+import { SegmentedNav } from "@/features/admin/ui/segmented-nav";
 import { requireRole } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
-import { cn } from "@/lib/utils";
 
 export const metadata = { title: "Сэтгэгдэл" };
 
+const PER_PAGE = 30;
+
 type Embedded = {
-  products: { name: string; slug: string } | null;
+  products: { name: string; slug: string; is_active: boolean } | null;
   order_items: { order_id: string; orders: { number: string } | null } | null;
 };
-
-function href(params: { status?: string; rating?: string; q?: string }) {
-  const sp = new URLSearchParams(Object.entries(params).filter((e): e is [string, string] => !!e[1]));
-  const s = sp.toString();
-  return s ? `/admin/reviews?${s}` : "/admin/reviews";
-}
 
 export default async function AdminReviewsPage({ searchParams }: PageProps<"/admin/reviews">) {
   await requireRole(["operator", "super_admin"]);
   const sp = await searchParams;
   const status = isOneOf(REVIEW_STATUSES, sp.status) ? sp.status : undefined;
-  const ratingNum = Number(sp.rating);
-  const rating = Number.isInteger(ratingNum) && ratingNum >= 1 && ratingNum <= 5 ? ratingNum : undefined;
-  const q = typeof sp.q === "string" ? sp.q.trim().slice(0, 80) : "";
-  const like = q.replace(/[%_\\]/g, "");
+  const rating = ["1", "2", "3", "4", "5"].find((n) => n === sp.rating);
+  const q = (firstParam(sp.q) ?? "").trim().slice(0, 60);
+  const like = likeTerm(q);
+  const page = Math.max(0, (Number.parseInt(firstParam(sp.page) ?? "", 10) || 1) - 1);
 
-  const supabase = await createClient();
-  let query = supabase
+  const db = await createClient();
+  let query = db
     .from("reviews")
-    .select(`id, author_name, rating, body, images, status, created_at, products${like ? "!inner" : ""}(name, slug), order_items(order_id, orders(number))`)
+    .select(`id, user_id, author_name, rating, body, images, status, created_at, products${like ? "!inner" : ""}(name, slug, is_active), order_items(order_id, orders(number))`, { count: "exact" })
     .order("created_at", { ascending: false })
-    .limit(300);
+    .range(page * PER_PAGE, (page + 1) * PER_PAGE - 1);
   if (status) query = query.eq("status", status);
-  if (rating) query = query.eq("rating", rating);
+  if (rating) query = query.eq("rating", Number(rating));
   if (like) query = query.ilike("products.name", `%${like}%`);
-  const { data, error } = await query;
-  if (error) console.error(error);
+  const [{ data, count, error }, { count: hidden }] = await Promise.all([
+    query,
+    db.from("reviews").select("id", { count: "exact", head: true }).eq("status", "hidden"),
+  ]);
+  if (error) console.error("AdminReviewsPage", error);
 
-  const reviews = data ?? [];
-  const signed = await signCustomerUploads(reviews.flatMap((r) => (r.images as string[] | null) ?? []));
-  const rows: AdminReviewRow[] = reviews.map((r) => {
+  const signed = await signCustomerUploads((data ?? []).flatMap((r) => (r.images as string[] | null) ?? []));
+  const rows: AdminReviewRow[] = (data ?? []).map((r) => {
     const e = r as unknown as Embedded;
     return {
       id: r.id,
-      productName: e.products?.name ?? "—",
-      productSlug: e.products?.slug ?? null,
+      productName: e.products?.name ?? "Устгасан бараа",
+      // A hidden product has no page in the shop.
+      productSlug: e.products?.is_active ? e.products.slug : null,
       orderId: e.order_items?.order_id ?? null,
       orderNumber: e.order_items?.orders?.number ?? null,
+      userId: r.user_id,
       authorName: r.author_name,
       rating: r.rating,
       body: r.body,
@@ -61,43 +69,53 @@ export default async function AdminReviewsPage({ searchParams }: PageProps<"/adm
     };
   });
 
-  const ratingStr = rating ? String(rating) : undefined;
+  const href = makeHref("/admin/reviews", { status, rating, q });
+  const filtered = !!status || !!rating || !!q;
+  leaveEmptyPage(page, rows, error, href());
+
   return (
-    <div className="flex flex-col gap-5">
-      <h1 className="text-3xl font-bold">Сэтгэгдэл</h1>
-      <nav className="flex flex-wrap gap-2" aria-label="Төлөв">
-        {([undefined, ...REVIEW_STATUSES] as (ReviewStatus | undefined)[]).map((s) => (
-          <Link
-            key={s ?? "all"}
-            href={href({ status: s, rating: ratingStr, q })}
-            className={cn("rounded-full border px-3 py-1.5 text-sm", status === s ? "border-foreground bg-foreground text-background" : "border-border-strong")}
-          >
-            {s ? REVIEW_STATUS_LABEL[s] : "Бүгд"}
-          </Link>
-        ))}
-      </nav>
-      <form action="/admin/reviews" className="flex flex-wrap items-end gap-2">
-        {status ? <input type="hidden" name="status" value={status} /> : null}
-        <Input name="q" defaultValue={q} placeholder="Барааны нэрээр хайх" aria-label="Барааны нэрээр хайх" className="max-w-xs" />
-        <Select name="rating" defaultValue={ratingStr ?? ""} aria-label="Үнэлгээ" className="w-40">
-          <option value="">Бүх үнэлгээ</option>
-          {[5, 4, 3, 2, 1].map((n) => (
-            <option key={n} value={n}>
-              {"★".repeat(n)} ({n})
-            </option>
-          ))}
-        </Select>
-        <Button type="submit" variant="secondary">Шүүх</Button>
-        {q || rating ? (
-          <Button asChild variant="ghost">
-            <Link href={href({ status })}>Цэвэрлэх</Link>
-          </Button>
-        ) : null}
-      </form>
-      <p className="text-[13px] text-muted-foreground">
-        Нуусан сэтгэгдэл дэлгүүрт харагдахгүй бөгөөд барааны дундаж үнэлгээнээс автоматаар хасагдана. Сүүлийн 300 сэтгэгдэл харагдана.
-      </p>
-      <ReviewsList rows={rows} />
+    <div className="space-y-6">
+      <PageHeader
+        title="Сэтгэгдэл"
+        count={count ?? undefined}
+        description="Нуусан сэтгэгдэл дэлгүүрт харагдахгүй бөгөөд барааны дундаж үнэлгээнээс автоматаар хасагдана."
+      />
+
+      <SegmentedNav
+        label="Сэтгэгдлийн төлөв"
+        tabs={[
+          { label: "Бүгд", href: href({ status: "" }), active: !status },
+          ...REVIEW_STATUSES.map((s) => ({ label: REVIEW_STATUS_LABEL[s], href: href({ status: s }), active: status === s, count: s === "hidden" ? (hidden ?? 0) : undefined })),
+        ]}
+      />
+
+      <FilterPanel>
+        <ReviewsToolbar />
+      </FilterPanel>
+
+      {error ? (
+        <Card role="alert" className="p-5 text-sm text-danger">
+          Сэтгэгдлийг уншиж чадсангүй. Хуудсаа шинэчилнэ үү.
+        </Card>
+      ) : rows.length === 0 ? (
+        <EmptyState
+          icon={MessageSquareText}
+          title={filtered ? "Тохирох сэтгэгдэл алга" : "Сэтгэгдэл алга"}
+          description={filtered ? "Шүүлтүүрээ өөрчилж эсвэл цэвэрлээд дахин үзнэ үү." : "Харилцагч авсан бараандаа сэтгэгдэл бичмэгц энд харагдана."}
+          action={
+            filtered ? (
+              <Button variant="secondary" size="sm" asChild>
+                <Link href="/admin/reviews">Бүх сэтгэгдэл харах</Link>
+              </Button>
+            ) : undefined
+          }
+        />
+      ) : (
+        <>
+          <ReviewsList rows={rows} />
+          <Pager page={page} perPage={PER_PAGE} total={count ?? 0} href={(p) => href({ page: p > 0 ? String(p + 1) : "" })} />
+        </>
+      )}
     </div>
   );
 }

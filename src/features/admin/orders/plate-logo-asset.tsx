@@ -2,11 +2,12 @@
 
 import { Download } from "lucide-react";
 import { useRef } from "react";
+import { buttonVariants } from "@/features/admin/ui/button";
 import { LogoPresetIcon } from "@/features/plate/logo-icons";
 import { presetLabel } from "@/features/plate/logo-presets";
 import type { PlateCustomization } from "@/types/domain";
 
-const link = "inline-flex min-h-9 items-center gap-1.5 rounded border border-border-strong px-3 text-sm font-medium hover:bg-muted";
+const link = buttonVariants({ variant: "secondary", size: "sm" });
 
 /**
  * What staff need to cut the plate's logo:
@@ -49,11 +50,11 @@ export function PlateLogoAsset({
     };
     return (
       <div className="mt-2 flex items-center gap-3">
-        <span ref={svgBox} className="flex size-12 items-center justify-center rounded border bg-background p-2">
+        <span ref={svgBox} className="flex size-12 items-center justify-center rounded-md bg-white p-2">
           <LogoPresetIcon id={c.logoPreset} stroke="#000000" className="size-full" />
         </span>
         <button type="button" className={link} onClick={download}>
-          <Download className="size-4" aria-hidden />
+          <Download aria-hidden />
           {presetLabel(c.logoPreset)} · SVG татах
         </button>
       </div>
@@ -66,10 +67,10 @@ export function PlateLogoAsset({
       <div className="mt-2 flex items-center gap-3">
         <a href={fileUrl} target="_blank" rel="noreferrer" className="shrink-0">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={fileUrl} alt="Хэрэглэгчийн логоны зураг" className="size-12 rounded border bg-background object-contain" />
+          <img src={fileUrl} alt="Хэрэглэгчийн логоны зураг" className="size-12 rounded-md bg-white object-contain" />
         </a>
         <a href={downloadUrl ?? fileUrl} className={link}>
-          <Download className="size-4" aria-hidden />
+          <Download aria-hidden />
           Зураг татах · SVG болгох
         </a>
       </div>

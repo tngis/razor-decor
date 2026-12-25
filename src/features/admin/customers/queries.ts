@@ -102,6 +102,9 @@ const LEDGER_COLUMNS = "id, user_id, delta, reason, order_id, note, created_at, 
 
 export type ProfileName = { id: string; fullName: string | null; phone: string | null };
 
+/** What to call someone in a list: the name, or the phone of those who gave none. */
+export const profileName = (p: ProfileName | undefined) => p?.fullName || p?.phone || null;
+
 /** Names for a set of profile ids (ledger customers / adjusting staff). */
 export async function getProfileNames(ids: string[]): Promise<Map<string, ProfileName>> {
   const unique = [...new Set(ids)];
@@ -131,7 +134,7 @@ export async function getCustomerDetail(id: string) {
       .order("created_at", { ascending: false }),
     supabase
       .from("orders")
-      .select("id, number, total, status, points_used, points_earned, created_at, paid_at")
+      .select("id, number, total, status, points_used, points_earned, created_at, paid_at, items:order_items(product_name, quantity)")
       .eq("user_id", id)
       .order("created_at", { ascending: false })
       .limit(200),
@@ -144,7 +147,7 @@ export async function getCustomerDetail(id: string) {
     supabase.from("loyalty_ledger").select(LEDGER_COLUMNS).eq("user_id", id).order("created_at", { ascending: false }).limit(200),
     supabase
       .from("reviews")
-      .select("id, rating, body, status, created_at, products(name, slug)")
+      .select("id, rating, body, status, created_at, products(name, slug, is_active)")
       .eq("user_id", id)
       .order("created_at", { ascending: false })
       .limit(100),
@@ -153,13 +156,14 @@ export async function getCustomerDetail(id: string) {
   const ledgerRows = ((ledger.data ?? []) as LedgerRow[]).map(mapLedger);
   const staffNames = await getProfileNames(ledgerRows.flatMap((l) => (l.createdBy ? [l.createdBy] : [])));
 
+  type ReviewedProduct = { name: string; slug: string; is_active: boolean };
   type ReviewRow = {
     id: string;
     rating: number;
     body: string | null;
     status: "published" | "hidden";
     created_at: string;
-    products: { name: string; slug: string } | { name: string; slug: string }[] | null;
+    products: ReviewedProduct | ReviewedProduct[] | null;
   };
 
   return {
@@ -196,6 +200,7 @@ export async function getCustomerDetail(id: string) {
       points_earned: number;
       created_at: string;
       paid_at: string | null;
+      items: { product_name: string; quantity: number }[];
     }[],
     cnc: (cnc.data ?? []) as {
       id: string;
@@ -219,6 +224,8 @@ export async function getCustomerDetail(id: string) {
     })),
   };
 }
+
+export type CustomerDetail = NonNullable<Awaited<ReturnType<typeof getCustomerDetail>>>;
 
 export type LoyaltyStats = {
   issued: number;
@@ -246,6 +253,8 @@ export async function getLoyaltyOverview() {
       .order("points_balance", { ascending: false })
       .limit(10),
   ]);
+  // The defaults in place of what was not read would be saved over it.
+  if (settings.error) throw settings.error;
   const value = (settings.data?.value ?? {}) as Partial<LoyaltySettings>;
   const recentRows = ((recent.data ?? []) as LedgerRow[]).map(mapLedger);
   const names = await getProfileNames(recentRows.flatMap((l) => (l.createdBy ? [l.userId, l.createdBy] : [l.userId])));

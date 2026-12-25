@@ -1,145 +1,143 @@
+import { ExternalLink, Newspaper, Plus } from "lucide-react";
 import Link from "next/link";
-import { Button } from "@/components/ui/button";
-import { Badge, EmptyState } from "@/components/ui/misc";
-import { BlogPostRowActions } from "@/features/blog/components/post-row-actions";
+import { firstParam } from "@/features/admin/finance/range";
+import { likeTerm } from "@/features/admin/like-term";
+import { Button } from "@/features/admin/ui/button";
+import { Card } from "@/features/admin/ui/card";
+import { EmptyState } from "@/features/admin/ui/empty-state";
+import { FilterChip, FilterPanel } from "@/features/admin/ui/filter-chip";
+import { FilterSegment } from "@/features/admin/ui/filter-segment";
+import { PageHeader } from "@/features/admin/ui/page-header";
+import { Pager, leaveEmptyPage, makeHref } from "@/features/admin/ui/pager";
+import { SearchField } from "@/features/admin/ui/search-field";
+import { SwitchedOff } from "@/features/admin/ui/switched-off";
+import { PostsTable, type AdminPost } from "@/features/blog/components/posts-table";
+import { isBlogEnabled } from "@/features/blog/queries";
 import { BLOG_STATUS_LABEL, blogDisplayStatus, type BlogDisplayStatus, type BlogPostRow } from "@/features/blog/schema";
 import { requireRole } from "@/lib/auth";
-import { formatDateTime } from "@/lib/format";
 import { createClient } from "@/lib/supabase/server";
-import { cn } from "@/lib/utils";
 
 export const metadata = { title: "Блог" };
 
-const PAGE_SIZE = 30;
+const PER_PAGE = 30;
+const STATUSES: BlogDisplayStatus[] = ["published", "scheduled", "draft"];
 
-const TONE: Record<BlogDisplayStatus, "success" | "warning" | "neutral"> = {
-  published: "success",
-  scheduled: "warning",
-  draft: "neutral",
-};
-
-const FILTERS = [
-  { key: "all", label: "Бүгд" },
-  { key: "published", label: "Нийтэлсэн" },
-  { key: "scheduled", label: "Товлосон" },
-  { key: "draft", label: "Ноорог" },
-] as const;
-type FilterKey = (typeof FILTERS)[number]["key"];
+type ListRow = Pick<BlogPostRow, "id" | "slug" | "title" | "cover_url" | "status" | "published_at" | "tags" | "updated_at">;
 
 export default async function AdminBlogPage({ searchParams }: PageProps<"/admin/blog">) {
-  await requireRole(["operator", "super_admin"]);
+  const profile = await requireRole(["operator", "super_admin"]);
   const sp = await searchParams;
-  const status: FilterKey = FILTERS.some((f) => f.key === sp.status) ? (sp.status as FilterKey) : "all";
-  const q = typeof sp.q === "string" ? sp.q.trim().slice(0, 100) : "";
-  const page = Math.max(1, Number.parseInt(typeof sp.page === "string" ? sp.page : "1", 10) || 1);
-  const nowIso = new Date().toISOString();
+  const status = STATUSES.find((s) => s === sp.status);
+  const q = (firstParam(sp.q) ?? "").trim().slice(0, 60);
+  const like = likeTerm(q);
+  const page = Math.max(0, (Number.parseInt(firstParam(sp.page) ?? "", 10) || 1) - 1);
+  // eslint-disable-next-line react-hooks/purity -- request-time status for a dynamic admin page
+  const now = Date.now();
+  const nowIso = new Date(now).toISOString();
 
-  const supabase = await createClient();
-  let query = supabase
+  const db = await createClient();
+  let query = db
     .from("blog_posts")
     .select("id, slug, title, cover_url, status, published_at, tags, updated_at", { count: "exact" })
     .order("updated_at", { ascending: false })
-    .range((page - 1) * PAGE_SIZE, page * PAGE_SIZE - 1);
+    .range(page * PER_PAGE, (page + 1) * PER_PAGE - 1);
   if (status === "draft") query = query.eq("status", "draft");
   if (status === "published") query = query.eq("status", "published").lte("published_at", nowIso);
   if (status === "scheduled") query = query.eq("status", "published").gt("published_at", nowIso);
-  if (q) query = query.ilike("title", `%${q.replace(/[%_\\]/g, (c) => `\\${c}`)}%`);
-  const { data, count, error } = await query;
-  const posts = (data ?? []) as Pick<BlogPostRow, "id" | "slug" | "title" | "cover_url" | "status" | "published_at" | "tags" | "updated_at">[];
-  const pages = Math.max(1, Math.ceil((count ?? 0) / PAGE_SIZE));
-  const href = (p: Record<string, string | number | undefined>) => {
-    const params = new URLSearchParams();
-    const merged: Record<string, string | number | undefined> = { status: status === "all" ? undefined : status, q: q || undefined, ...p };
-    for (const [k, val] of Object.entries(merged)) if (val !== undefined && val !== "" && !(k === "page" && Number(val) === 1)) params.set(k, String(val));
-    const s = params.toString();
-    return s ? `/admin/blog?${s}` : "/admin/blog";
-  };
-  // eslint-disable-next-line react-hooks/purity -- request-time status for a dynamic admin page
-  const now = Date.now();
+  if (like) query = query.ilike("title", `%${like}%`);
+  const [{ data, count, error }, enabled] = await Promise.all([query, isBlogEnabled()]);
+  const href = makeHref("/admin/blog", { status, q });
+  leaveEmptyPage(page, data ?? [], error, href());
+  if (error) console.error("AdminBlogPage", error);
+
+  const posts = ((data ?? []) as ListRow[]).map((p): AdminPost => {
+    const shown = blogDisplayStatus(p, now);
+    return {
+      id: p.id,
+      title: p.title,
+      slug: p.slug,
+      coverUrl: p.cover_url,
+      status: shown,
+      publishedAt: p.published_at,
+      updatedAt: p.updated_at,
+      tags: p.tags ?? [],
+      shopUrl: enabled && shown === "published" ? `/blog/${p.slug}` : null,
+    };
+  });
+  const filtered = !!status || !!q;
+
+  const add = (
+    <Button size="sm" asChild>
+      <Link href="/admin/blog/new">
+        <Plus />
+        Нийтлэл нэмэх
+      </Link>
+    </Button>
+  );
 
   return (
-    <div className="flex max-w-5xl flex-col gap-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-3xl font-bold">Блог</h1>
-          <p className="text-sm text-muted-foreground">Зөвлөгөө, мэдээ, шинэ бүтээгдэхүүний нийтлэлүүд. Дэлгүүрт /blog хуудсанд харагдана.</p>
-        </div>
-        <Button asChild>
-          <Link href="/admin/blog/new">Нийтлэл нэмэх</Link>
-        </Button>
-      </div>
+    <div className="space-y-6">
+      <PageHeader
+        title="Блог"
+        count={count ?? undefined}
+        description="Зөвлөгөө, мэдээ, шинэ бүтээгдэхүүний нийтлэлүүд."
+        tip="Огноо нь ирээдүйд байгаа нийтлэл тэр цагтаа өөрөө гарна (5 минут хүртэл хоцорч болно). Цаг нь Улаанбаатарынх."
+        actions={
+          <>
+            {enabled ? (
+              <Button variant="secondary" size="sm" asChild>
+                <a href="/blog" target="_blank" rel="noreferrer">
+                  <ExternalLink aria-hidden />
+                  Сайтад харах
+                </a>
+              </Button>
+            ) : null}
+            {posts.length || filtered ? add : null}
+          </>
+        }
+      />
 
-      <div className="flex flex-wrap items-center gap-3">
-        <nav className="flex flex-wrap gap-1" aria-label="Төлөвөөр шүүх">
-          {FILTERS.map((f) => (
-            <Link
-              key={f.key}
-              href={href({ status: f.key === "all" ? undefined : f.key, page: 1 })}
-              className={cn("rounded px-3 py-1.5 text-sm font-semibold", status === f.key ? "bg-foreground text-background" : "bg-muted hover:bg-border")}
-              aria-current={status === f.key ? "page" : undefined}
-            >
-              {f.label}
-            </Link>
-          ))}
-        </nav>
-        <form className="ml-auto flex gap-2" action="/admin/blog">
-          {status !== "all" ? <input type="hidden" name="status" value={status} /> : null}
-          <input
-            name="q"
-            defaultValue={q}
-            placeholder="Гарчгаар хайх"
-            aria-label="Гарчгаар хайх"
-            className="h-9 w-56 rounded border border-border-strong bg-background px-3 text-sm"
-          />
-          <Button type="submit" variant="secondary" size="sm">Хайх</Button>
-        </form>
-      </div>
-
-      {error ? <p className="rounded bg-danger/10 p-3 text-sm text-danger">Ачаалж чадсангүй: {error.message}</p> : null}
-
-      {posts.length ? (
-        <ul className="divide-y rounded border">
-          {posts.map((p) => {
-            const s = blogDisplayStatus(p, now);
-            return (
-              <li key={p.id} className="flex flex-wrap items-center gap-4 p-4">
-                {p.cover_url ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={p.cover_url} alt="" className="h-16 w-24 shrink-0 rounded object-cover" />
-                ) : (
-                  <div className="flex h-16 w-24 shrink-0 items-center justify-center rounded bg-muted text-xs text-muted-foreground">Зураггүй</div>
-                )}
-                <div className="min-w-0 flex-1">
-                  <Link href={`/admin/blog/${p.id}`} className="font-semibold hover:underline">{p.title}</Link>
-                  <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                    <Badge tone={TONE[s]}>{BLOG_STATUS_LABEL[s]}</Badge>
-                    {p.published_at && s !== "draft" ? <span>{formatDateTime(p.published_at)}</span> : <span>Засварласан {formatDateTime(p.updated_at)}</span>}
-                    <span className="font-mono">/blog/{p.slug}</span>
-                    {p.tags.length ? <span>{p.tags.join(", ")}</span> : null}
-                  </div>
-                </div>
-                <BlogPostRowActions id={p.id} status={p.status} />
-              </li>
-            );
-          })}
-        </ul>
-      ) : (
-        <EmptyState
-          title={q || status !== "all" ? "Илэрц алга" : "Нийтлэл алга"}
-          description={q || status !== "all" ? "Шүүлтүүрээ өөрчилж үзнэ үү." : "Эхний нийтлэлээ бичээрэй."}
-        />
-      )}
-
-      {pages > 1 ? (
-        <nav className="flex items-center justify-center gap-3 text-sm" aria-label="Хуудаслалт">
-          {page > 1 ? <Link href={href({ page: page - 1 })} className="underline">← Өмнөх</Link> : null}
-          <span>
-            {page} / {pages}
-          </span>
-          {page < pages ? <Link href={href({ page: page + 1 })} className="underline">Дараах →</Link> : null}
-        </nav>
+      {!enabled ? (
+        <SwitchedOff role={profile.role}>Блог унтраалттай байна: нийтэлсэн ч дэлгүүрт харагдахгүй.</SwitchedOff>
       ) : null}
-      <p className="text-xs text-muted-foreground">Цагийг Улаанбаатарын цагаар харуулав. Товлосон нийтлэл тухайн цагаас хойш 5 минутын дотор сайтад гарна.</p>
+
+      <FilterPanel>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <FilterSegment label="Төлвөөр шүүх">
+            <FilterChip variant="segment" label="Бүгд" href={href({ status: "" })} active={!status} />
+            {STATUSES.map((s) => (
+              <FilterChip key={s} variant="segment" label={BLOG_STATUS_LABEL[s]} href={href({ status: s })} active={status === s} />
+            ))}
+          </FilterSegment>
+          <SearchField label="Нийтлэл хайх: гарчиг" placeholder="Гарчгаар хайх" />
+        </div>
+      </FilterPanel>
+
+      {error ? (
+        <Card role="alert" className="p-5 text-sm text-danger">
+          Нийтлэлүүдийг уншиж чадсангүй. Хуудсаа шинэчилнэ үү.
+        </Card>
+      ) : posts.length === 0 ? (
+        <EmptyState
+          icon={Newspaper}
+          title={filtered ? "Тохирох нийтлэл алга" : "Нийтлэл хараахан алга"}
+          description={filtered ? "Шүүлтүүрээ өөрчилж эсвэл цэвэрлээд дахин үзнэ үү." : "Гарчиг, зургаа оруулаад ноорог болгож хадгална. Бэлэн болмогц нийтэлнэ."}
+          action={
+            filtered ? (
+              <Button variant="secondary" size="sm" asChild>
+                <Link href="/admin/blog">Бүх нийтлэл харах</Link>
+              </Button>
+            ) : (
+              add
+            )
+          }
+        />
+      ) : (
+        <>
+          <PostsTable posts={posts} />
+          <Pager page={page} perPage={PER_PAGE} total={count ?? 0} href={(p) => href({ page: p > 0 ? String(p + 1) : "" })} />
+        </>
+      )}
     </div>
   );
 }

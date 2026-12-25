@@ -1,4 +1,4 @@
-import type { Product, ProductVariant } from "@/types/domain";
+import type { ProductVariant } from "@/types/domain";
 
 /**
  * Live sale for one variant, as returned by SQL `variant_sale_prices()`.
@@ -14,20 +14,22 @@ export type VariantSale = {
 
 /** A catalog variant that may carry live sale info (attached in catalog queries). */
 export type SaleAwareVariant = ProductVariant & { sale?: VariantSale | null };
+type Priced = Pick<SaleAwareVariant, "price" | "sale">;
 
-export function variantSale(v: ProductVariant | undefined | null): VariantSale | null {
-  return (v as SaleAwareVariant | undefined | null)?.sale ?? null;
+export function variantSale(v: Priced | undefined | null): VariantSale | null {
+  return v?.sale ?? null;
 }
 
 /** Price the customer pays right now (display; the server recomputes at checkout). */
-export function effectivePrice(v: ProductVariant): number {
+export function effectivePrice(v: Priced): number {
   return variantSale(v)?.salePrice ?? v.price;
 }
 
 /** Display-only: "−N%" badge value, rounded down so it never overstates. */
 export function discountPercent(price: number, salePrice: number): number {
   if (price <= 0 || salePrice >= price) return 0;
-  return Math.floor(((price - salePrice) / price) * 100);
+  // Multiplied first: 0.29 * 100 is 28.999… and would show 28%.
+  return Math.floor(((price - salePrice) * 100) / price);
 }
 
 export type ProductSaleSummary = {
@@ -44,7 +46,7 @@ export type ProductSaleSummary = {
 };
 
 /** Summary of a product's live sale, or null if no variant is on sale. */
-export function productSale(product: Pick<Product, "variants">): ProductSaleSummary | null {
+export function productSale(product: { variants: readonly Priced[] }): ProductSaleSummary | null {
   const onSale = product.variants.filter((v) => variantSale(v));
   if (!onSale.length) return null;
   const pays = product.variants.map(effectivePrice);

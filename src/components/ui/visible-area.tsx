@@ -13,7 +13,7 @@ export function VisibleArea() {
   const ref = useRef<HTMLSpanElement>(null);
   useEffect(() => {
     const vv = window.visualViewport;
-    const dialog = ref.current?.closest<HTMLElement>("[role=dialog]");
+    const dialog = ref.current?.closest<HTMLElement>("[role=dialog], [role=alertdialog]");
     if (!vv || !dialog) return;
     const measure = () => {
       dialog.style.setProperty("--vv-height", `${Math.round(vv.height)}px`);

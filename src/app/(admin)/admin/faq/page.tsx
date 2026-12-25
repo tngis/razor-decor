@@ -1,8 +1,10 @@
-import Link from "next/link";
-import { Button } from "@/components/ui/button";
-import { Badge, EmptyState } from "@/components/ui/misc";
-import { FaqCategoryActions, FaqRowActions } from "@/features/faq/components/faq-row-actions";
-import { groupFaq, type FaqItemRow } from "@/features/faq/schema";
+import { CircleHelp, ExternalLink } from "lucide-react";
+import { Button } from "@/features/admin/ui/button";
+import { Card } from "@/features/admin/ui/card";
+import { EmptyState } from "@/features/admin/ui/empty-state";
+import { PageHeader } from "@/features/admin/ui/page-header";
+import { AddQuestion, FaqBoard } from "@/features/faq/components/faq-board";
+import { DEFAULT_FAQ_CATEGORY, groupFaq, type FaqItemRow } from "@/features/faq/schema";
 import { requireRole } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 
@@ -10,59 +12,43 @@ export const metadata = { title: "Түгээмэл асуулт" };
 
 export default async function AdminFaqPage() {
   await requireRole(["operator", "super_admin"]);
-  const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("faq_items")
-    .select("id, question, answer_html, category, position, is_active")
-    .order("position")
-    .order("created_at");
-  const groups = groupFaq((data ?? []) as FaqItemRow[]);
+  const db = await createClient();
+  const { data, error } = await db.from("faq_items").select("id, question, answer_html, category, position, is_active").order("position").order("created_at");
+  if (error) console.error("AdminFaqPage", error);
+  const rows = (data ?? []) as FaqItemRow[];
+  const groups = groupFaq(rows);
+  const add = <AddQuestion categories={groups.map((g) => g.category)} category={groups[0]?.category ?? DEFAULT_FAQ_CATEGORY} />;
 
   return (
-    <div className="flex max-w-5xl flex-col gap-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-3xl font-bold">Түгээмэл асуулт</h1>
-          <p className="text-sm text-muted-foreground">
-            Тусламжийн хуудасны (<a href="/help#faq" target="_blank" rel="noreferrer" className="underline">/help#faq</a>) асуулт, хариултууд. Бүлгээр болон дарааллаар харагдана.
-          </p>
-        </div>
-        <Button asChild>
-          <Link href="/admin/faq/new">Асуулт нэмэх</Link>
-        </Button>
-      </div>
-
-      {error ? <p className="rounded bg-danger/10 p-3 text-sm text-danger">Ачаалж чадсангүй: {error.message}</p> : null}
-
-      {groups.length ? (
-        groups.map((g, gi) => (
-          <section key={g.category} className="flex flex-col gap-2">
-            <div className="flex items-center justify-between gap-3">
-              <h2 className="text-lg font-semibold">
-                {g.category} <span className="text-sm font-normal text-muted-foreground">({g.items.length})</span>
-              </h2>
-              {groups.length > 1 ? <FaqCategoryActions category={g.category} isFirst={gi === 0} isLast={gi === groups.length - 1} /> : null}
-            </div>
-            <ul className="divide-y rounded border">
-              {g.items.map((f, i) => (
-                <li key={f.id} className="flex flex-wrap items-center gap-4 p-4">
-                  <div className="min-w-0 flex-1">
-                    <Link href={`/admin/faq/${f.id}`} className="font-semibold hover:underline">{f.question}</Link>
-                    <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                      {f.is_active ? <Badge tone="success">Харагдаж байна</Badge> : <Badge>Нуусан</Badge>}
-                      <span className="line-clamp-1">{f.answer_html.replace(/<[^>]+>/g, " ").slice(0, 140)}</span>
-                    </div>
-                  </div>
-                  <FaqRowActions id={f.id} isActive={f.is_active} isFirst={i === 0} isLast={i === g.items.length - 1} />
-                </li>
-              ))}
-            </ul>
-          </section>
-        ))
+    <div className="space-y-6">
+      <PageHeader
+        title="Түгээмэл асуулт"
+        count={rows.length}
+        description="Тусламжийн хуудсанд бүлгээрээ, энэ дарааллаар гарна. Дараалал, нүдэн тэмдэг дармагц дэлгүүрт солигдоно."
+        actions={
+          <>
+            <Button variant="secondary" size="sm" asChild>
+              <a href="/help#faq" target="_blank" rel="noreferrer">
+                <ExternalLink aria-hidden />
+                Сайтад харах
+              </a>
+            </Button>
+            {rows.length ? add : null}
+          </>
+        }
+      />
+      {rows.length && !rows.some((f) => f.is_active) ? (
+        <p className="rounded-2xl bg-warning/15 px-4 py-3 text-sm">Бүх асуулт нуугдсан тул тусламжийн хуудсанд дэлгүүрийн үндсэн асуултууд гарч байна.</p>
+      ) : null}
+      {error ? (
+        <Card role="alert" className="p-5 text-sm text-danger">
+          Асуултуудыг уншиж чадсангүй. Хуудсаа шинэчилнэ үү.
+        </Card>
+      ) : groups.length ? (
+        <FaqBoard groups={groups} />
       ) : (
-        <EmptyState title="Асуулт алга" description="Асуулт нэмэх хүртэл тусламжийн хуудсанд үндсэн асуултууд харагдана." />
+        <EmptyState icon={CircleHelp} title="Асуулт алга" description="Асуулт нэмэх хүртэл тусламжийн хуудсанд дэлгүүрийн үндсэн асуултууд гарна." action={add} />
       )}
-      <p className="text-xs text-muted-foreground">Дэлгүүрийн хуудас 5 минут хүртэл кэшлэгддэг ч хадгалах үед шууд шинэчлэгдэнэ.</p>
     </div>
   );
 }

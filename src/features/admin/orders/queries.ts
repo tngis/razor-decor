@@ -1,6 +1,7 @@
 import "server-only";
 import { TZDate } from "@date-fns/tz";
 import { addDays, format, startOfMonth } from "date-fns";
+import { likeTerm } from "@/features/admin/like-term";
 import { UB_TIMEZONE, ubToday } from "@/lib/delivery";
 import { createClient } from "@/lib/supabase/server";
 import type { OrderStatus } from "@/types/domain";
@@ -37,7 +38,7 @@ export type AdminOrderFilters = {
   range: string; // preset key or ""
   from: string; // yyyy-MM-dd
   to: string;
-  deliver: string; // yyyy-MM-dd (prep queue chip)
+  deliver: string; // yyyy-MM-dd or "pickup" (prep queue chip)
   sort: AdminOrderSort;
   dir: "asc" | "desc";
   page: number;
@@ -58,15 +59,20 @@ export type AdminOrderRow = {
   guest: boolean;
 };
 
+/** The prep queue reads by delivery day, everything else newest first. */
+export function defaultSort(tab: AdminOrderTab): { id: AdminOrderSort; dir: "asc" | "desc" } {
+  return tab === "paid" ? { id: "deliver", dir: "asc" } : { id: "created", dir: "desc" };
+}
+
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
 
 export function parseAdminOrderFilters(sp: Record<string, string | string[] | undefined>): AdminOrderFilters {
   const tabRaw = one(sp.status);
   const tab = (ADMIN_ORDER_TABS.find((t) => t.key === tabRaw)?.key ?? "all") as AdminOrderTab;
   const sortRaw = one(sp.sort);
-  const sort = (sortRaw in SORTS ? sortRaw : tab === "paid" ? "deliver" : "created") as AdminOrderSort;
+  const sort = (Object.hasOwn(SORTS, sortRaw) ? sortRaw : defaultSort(tab).id) as AdminOrderSort;
   const dirRaw = one(sp.dir);
-  const dir = dirRaw === "asc" || dirRaw === "desc" ? dirRaw : sort === "deliver" ? "asc" : "desc";
+  const dir = dirRaw === "asc" || dirRaw === "desc" ? dirRaw : defaultSort(tab).dir;
   const day = (s: string) => (/^\d{4}-\d{2}-\d{2}$/.test(s) ? s : "");
   return {
     tab,
@@ -74,7 +80,7 @@ export function parseAdminOrderFilters(sp: Record<string, string | string[] | un
     range: DATE_PRESETS.some((p) => p.key === one(sp.range)) ? one(sp.range) : "",
     from: day(one(sp.from)),
     to: day(one(sp.to)),
-    deliver: day(one(sp.deliver)),
+    deliver: one(sp.deliver) === "pickup" ? "pickup" : day(one(sp.deliver)),
     sort,
     dir,
     page: Math.max(1, Math.min(1000, Number(one(sp.page)) || 1)),
@@ -116,9 +122,9 @@ export async function listAdminOrders(f: AdminOrderFilters) {
     // Expired unpaid holds are noise: «Цуцлагдсан» means cancelled after payment.
     .or("status.neq.cancelled,paid_at.not.is.null");
   if (f.tab !== "all") q = q.eq("status", f.tab);
-  if (f.tab === "paid" && f.deliver) q = q.eq("deliver_on", f.deliver);
+  if (f.deliver) q = f.deliver === "pickup" ? q.is("deliver_on", null) : q.eq("deliver_on", f.deliver);
   if (f.q) {
-    const term = f.q.replace(/[%,()*]/g, "");
+    const term = likeTerm(f.q);
     if (term) q = q.or(`number.ilike.%${term}%,customer_name.ilike.%${term}%,phone.ilike.%${term}%`);
   }
   const r = createdRange(f);
@@ -147,7 +153,7 @@ export async function listAdminOrders(f: AdminOrderFilters) {
     paid: !!o.paid_at,
     guest: !o.user_id,
   }));
-  return { rows, total: count ?? 0 };
+  return { rows, total: count ?? 0, error };
 }
 
 /** Counts for the tab badges and the prep queue's delivery-day chips. */
@@ -160,9 +166,10 @@ export async function adminOrderCounts() {
   ]);
   const byDay = new Map<string, number>();
   for (const r of prep ?? []) {
-    const key = r.deliver_on ?? "";
+    const key = r.deliver_on ?? "pickup";
     byDay.set(key, (byDay.get(key) ?? 0) + 1);
   }
-  const days = [...byDay.entries()].sort(([a], [b]) => (a || "9999").localeCompare(b || "9999"));
+  // Dates in order; "pickup" sorts after them.
+  const days = [...byDay.entries()].sort(([a], [b]) => a.localeCompare(b));
   return { toPrepare: toPrepare ?? 0, awaiting: awaiting ?? 0, prepDays: days };
 }

@@ -11,14 +11,17 @@ type Result = { ok: true } | { error: string };
 const STAFF = ["operator", "super_admin"] as const;
 const idSchema = z.guid();
 
-function revalidateStorefront(id?: string) {
+function revalidateStorefront() {
   // Product pages/listings cache for up to 5 minutes; refresh them now.
   revalidatePath("/", "layout");
-  revalidatePath("/admin/promotions");
-  if (id) revalidatePath(`/admin/promotions/${id}`);
 }
 
-export async function saveSaleEvent(input: unknown): Promise<{ ok: true; id: string } | { error: string }> {
+/**
+ * `seenActive`: whether the event was published as far as the page knows. An old
+ * page must not stop an event published since then, nor start one that was
+ * stopped; `isActive` in the answer is how it really is.
+ */
+export async function saveSaleEvent(input: unknown, seenActive: boolean): Promise<{ ok: true; id: string } | { error: string; isActive?: boolean }> {
   await requireRole([...STAFF]);
   const parsed = saleEventSchema.safeParse(input);
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Буруу утга" };
@@ -28,6 +31,12 @@ export async function saveSaleEvent(input: unknown): Promise<{ ok: true; id: str
   if (!startsAt || !endsAt) return { error: "Огноо буруу байна" };
 
   const supabase = await createClient();
+  const { data: before } = v.id ? await supabase.from("sale_events").select("is_active").eq("id", v.id).maybeSingle() : { data: null };
+  if (before && before.is_active !== seenActive) {
+    return before.is_active
+      ? { error: "Арга хэмжээг энэ хооронд нийтэлсэн байна. Өөрчлөлтөө «Хадгалах» товчоор хадгална уу.", isActive: true }
+      : { error: "Арга хэмжээг энэ хооронд зогсоосон байна. Өөрчлөлт тань зогссон хэвээр хадгалагдана.", isActive: false };
+  }
 
   // Chosen variants must belong to their product.
   const variantIds = v.items.flatMap((i) => (i.scope === "variants" ? i.variantIds : []));
@@ -66,9 +75,10 @@ export async function saveSaleEvent(input: unknown): Promise<{ ok: true; id: str
     console.error("admin_save_sale_event failed", error);
     return { error: error.message.startsWith("EVENT_NOT_FOUND") ? "Арга хэмжээ олдсонгүй" : "Хадгалж чадсангүй" };
   }
-  const id = data as string;
-  revalidateStorefront(id);
-  return { ok: true, id };
+  // A draft is saved while it is typed and nobody in the shop sees it: only the list needs to know.
+  if (v.isActive || before?.is_active) revalidateStorefront();
+  else revalidatePath("/admin/promotions");
+  return { ok: true, id: data as string };
 }
 
 export async function setSaleEventActive(id: string, isActive: boolean): Promise<Result> {
@@ -81,7 +91,7 @@ export async function setSaleEventActive(id: string, isActive: boolean): Promise
   }
   const { error } = await supabase.from("sale_events").update({ is_active: isActive }).eq("id", id);
   if (error) return { error: error.message };
-  revalidateStorefront(id);
+  revalidateStorefront();
   return { ok: true };
 }
 
@@ -98,7 +108,7 @@ export async function deleteSaleEvent(id: string): Promise<{ ok: true; deactivat
   if (count) {
     const { error } = await supabase.from("sale_events").update({ is_active: false }).eq("id", id);
     if (error) return { error: error.message };
-    revalidateStorefront(id);
+    revalidateStorefront();
     return { ok: true, deactivated: true };
   }
   const { data, error } = await supabase.from("sale_events").delete().eq("id", id).select("banner_url").maybeSingle();
@@ -106,7 +116,7 @@ export async function deleteSaleEvent(id: string): Promise<{ ok: true; deactivat
     // FK (order_items.sale_event_id, ON DELETE RESTRICT) caught an order created meanwhile.
     if (error.code === "23503") {
       await supabase.from("sale_events").update({ is_active: false }).eq("id", id);
-      revalidateStorefront(id);
+      revalidateStorefront();
       return { ok: true, deactivated: true };
     }
     return { error: error.message };

@@ -12,14 +12,14 @@ export type BlogStatus = z.infer<typeof blogStatusSchema>;
 export const blogPostSchema = z.object({
   id: z.guid().optional(),
   title: z.string().trim().min(1, "Гарчиг оруулна уу").max(200, "200 тэмдэгтээс ихгүй"),
-  slug: z.string().trim().min(1, "Slug оруулна уу").max(100, "100 тэмдэгтээс ихгүй").regex(SLUG_RE, "Зөвхөн жижиг латин үсэг, тоо, “-”"),
+  slug: z.string().trim().min(1, "Slug оруулна уу").max(100, "100 тэмдэгтээс ихгүй").regex(SLUG_RE, "Зөвхөн жижиг латин үсэг, тоо, «-»"),
   excerpt: z.string().trim().max(500, "500 тэмдэгтээс ихгүй"),
   coverUrl: z
     .string()
     .trim()
-    .max(1000)
-    .refine((v) => v === "" || isSafeImage(v), "Зургийн холбоос “https://”-ээр эхэлнэ"),
-  bodyHtml: z.string().max(200_000, "Хэт урт байна"),
+    .max(1000, "Холбоос хэт урт байна")
+    .refine((v) => v === "" || isSafeImage(v), "Зургийн холбоос «https://»-ээр эхэлнэ"),
+  bodyHtml: z.string().max(200_000, "Нийтлэл хэт урт байна"),
   status: blogStatusSchema,
   /** "yyyy-MM-ddTHH:mm" in Ulaanbaatar time; empty = now when publishing. */
   publishedAt: z.string().refine((v) => v === "" || LOCAL_RE.test(v), "Огноо буруу байна"),

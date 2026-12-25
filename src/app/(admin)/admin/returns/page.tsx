@@ -1,105 +1,96 @@
+import { Undo2 } from "lucide-react";
 import Link from "next/link";
-import { Badge } from "@/components/ui/misc";
-import { isOneOf, RETURN_STATUS_LABEL, RETURN_STATUS_TONE, RETURN_STATUSES, type ReturnStatus } from "@/features/admin/moderation/labels";
+import { firstParam } from "@/features/admin/finance/range";
+import { RETURN_STATUS_LABEL, RETURN_STATUSES, isOneOf, type ReturnStatus } from "@/features/admin/moderation/labels";
+import { ReturnsTable, type ReturnRow } from "@/features/admin/moderation/returns-table";
+import { Button } from "@/features/admin/ui/button";
+import { Card } from "@/features/admin/ui/card";
+import { EmptyState } from "@/features/admin/ui/empty-state";
+import { FilterChip, FilterPanel } from "@/features/admin/ui/filter-chip";
+import { FilterSegment } from "@/features/admin/ui/filter-segment";
+import { PageHeader } from "@/features/admin/ui/page-header";
+import { Pager, leaveEmptyPage, makeHref } from "@/features/admin/ui/pager";
 import { requireRole } from "@/lib/auth";
-import { formatDateTime } from "@/lib/format";
 import { createClient } from "@/lib/supabase/server";
-import { DesktopTable, ListEmpty, MobileCard, MobileCards } from "@/features/admin/ui/responsive-list";
-import { cn } from "@/lib/utils";
 
 export const metadata = { title: "Буцаалт" };
+
+const PER_PAGE = 50;
 
 type OrderEmbed = { number: string; customer_name: string; phone: string } | null;
 
 export default async function AdminReturnsPage({ searchParams }: PageProps<"/admin/returns">) {
   await requireRole(["operator", "super_admin"]);
-  const sp = await searchParams;
-  const status = isOneOf(RETURN_STATUSES, sp.status) ? sp.status : undefined;
-  const supabase = await createClient();
-  let q = supabase
+  const params = await searchParams;
+  const status = isOneOf(RETURN_STATUSES, params.status) ? params.status : undefined;
+  const page = Math.max(0, (Number.parseInt(firstParam(params.page) ?? "", 10) || 1) - 1);
+
+  const db = await createClient();
+  let query = db
     .from("return_requests")
-    .select("id, order_id, item_ids, reason, status, created_at, orders(number, customer_name, phone)")
+    .select("id, order_id, item_ids, reason, status, created_at, orders(number, customer_name, phone)", { count: "exact" })
     .order("created_at", { ascending: false })
-    .limit(300);
-  if (status) q = q.eq("status", status);
-  const [{ data, error }, { count: pendingCount }] = await Promise.all([
-    q,
-    supabase.from("return_requests").select("id", { count: "exact", head: true }).eq("status", "requested"),
+    .range(page * PER_PAGE, (page + 1) * PER_PAGE - 1);
+  if (status) query = query.eq("status", status);
+  const [{ data, count, error }, { count: waiting }] = await Promise.all([
+    query,
+    db.from("return_requests").select("id", { count: "exact", head: true }).eq("status", "requested"),
   ]);
-  if (error) console.error(error);
+  if (error) console.error("AdminReturnsPage", error);
+
+  const rows: ReturnRow[] = (data ?? []).map((r) => {
+    const order = r.orders as unknown as OrderEmbed;
+    return {
+      id: r.id,
+      orderId: r.order_id,
+      orderNumber: order?.number ?? null,
+      customerName: order?.customer_name ?? null,
+      phone: order?.phone ?? null,
+      itemCount: ((r.item_ids as string[] | null) ?? []).length,
+      reason: r.reason,
+      status: r.status as ReturnStatus,
+      createdAt: r.created_at,
+    };
+  });
+  const href = makeHref("/admin/returns", { status });
+  leaveEmptyPage(page, rows, error, href());
 
   return (
-    <div className="flex flex-col gap-5">
-      <div className="flex flex-wrap items-center gap-3">
-        <h1 className="text-3xl font-bold">Буцаалт</h1>
-        {pendingCount ? <Badge tone="warning">{pendingCount} хүлээгдэж буй</Badge> : null}
-      </div>
-      <nav className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1 sm:flex-wrap" aria-label="Төлөв">
-        {([undefined, ...RETURN_STATUSES] as (ReturnStatus | undefined)[]).map((s) => (
-          <Link
-            key={s ?? "all"}
-            href={s ? `/admin/returns?status=${s}` : "/admin/returns"}
-            className={cn("shrink-0 whitespace-nowrap rounded-full border px-3 py-1.5 text-sm", status === s ? "border-foreground bg-foreground text-background" : "border-border-strong")}
-          >
-            {s ? RETURN_STATUS_LABEL[s] : "Бүгд"}
-          </Link>
-        ))}
-      </nav>
-      <DesktopTable>
-        <table className="w-full text-sm">
-          <thead className="bg-muted text-left">
-            <tr>{["Огноо", "Захиалга", "Харилцагч", "Бараа", "Шалтгаан", "Төлөв"].map((h) => <th key={h} className="whitespace-nowrap px-4 py-3 font-semibold">{h}</th>)}</tr>
-          </thead>
-          <tbody className="divide-y">
-            {(data ?? []).map((r) => {
-              const o = r.orders as unknown as OrderEmbed;
-              const st = r.status as ReturnStatus;
-              return (
-                <tr key={r.id} className="hover:bg-muted/50">
-                  <td className="whitespace-nowrap px-4 py-3">
-                    <Link href={`/admin/returns/${r.id}`} className="font-semibold underline-offset-4 hover:underline">{formatDateTime(r.created_at)}</Link>
-                  </td>
-                  <td className="whitespace-nowrap px-4 py-3">
-                    {o ? <Link href={`/admin/orders/${r.order_id}`} className="underline-offset-4 hover:underline">{o.number}</Link> : "—"}
-                  </td>
-                  <td className="whitespace-nowrap px-4 py-3">{o ? <>{o.customer_name} <span className="text-muted-foreground">· {o.phone}</span></> : "—"}</td>
-                  <td className="px-4 py-3">{(r.item_ids as string[]).length} бараа</td>
-                  <td className="max-w-xs truncate px-4 py-3" title={r.reason}>{r.reason}</td>
-                  <td className="px-4 py-3"><Badge tone={RETURN_STATUS_TONE[st]}>{RETURN_STATUS_LABEL[st]}</Badge></td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </DesktopTable>
-      <MobileCards label="Буцаалтын хүсэлтүүд">
-        {(data ?? []).map((r) => {
-          const o = r.orders as unknown as OrderEmbed;
-          const st = r.status as ReturnStatus;
-          return (
-            <MobileCard key={r.id}>
-              <Link href={`/admin/returns/${r.id}`} className="flex flex-col gap-2">
-                <span className="flex items-center justify-between gap-3">
-                  <span className="font-mono font-semibold">{o?.number ?? "—"}</span>
-                  <Badge tone={RETURN_STATUS_TONE[st]}>{RETURN_STATUS_LABEL[st]}</Badge>
-                </span>
-                <span className="flex items-start justify-between gap-3">
-                  <span className="min-w-0">
-                    <span className="block truncate">{o?.customer_name ?? "—"}</span>
-                    <span className="block text-xs text-muted-foreground">{o?.phone}</span>
-                  </span>
-                  <span className="shrink-0 text-right text-xs text-muted-foreground">
-                    {formatDateTime(r.created_at)}
-                    <span className="block">{(r.item_ids as string[]).length} бараа</span>
-                  </span>
-                </span>
-                <span className="line-clamp-2 text-muted-foreground">{r.reason}</span>
-              </Link>
-            </MobileCard>
-          );
-        })}
-      </MobileCards>
-      {!data?.length ? <ListEmpty>Буцаалтын хүсэлт алга</ListEmpty> : null}
+    <div className="space-y-6">
+      <PageHeader title="Буцаалт" count={count ?? undefined} description="Харилцагчийн буцаалтын хүсэлтийг шалгаж зөвшөөрөх эсвэл татгалзах." />
+
+      <FilterPanel>
+        <FilterSegment label="Төлвөөр шүүх">
+          <FilterChip variant="segment" label="Бүгд" href={href({ status: "" })} active={!status} />
+          {RETURN_STATUSES.map((s) => (
+            <FilterChip key={s} variant="segment" label={RETURN_STATUS_LABEL[s]} count={(s === "requested" && waiting) || undefined} href={href({ status: s })} active={status === s} />
+          ))}
+        </FilterSegment>
+      </FilterPanel>
+
+      {error ? (
+        <Card role="alert" className="p-5 text-sm text-danger">
+          Хүсэлтүүдийг уншиж чадсангүй. Хуудсаа шинэчилнэ үү.
+        </Card>
+      ) : rows.length === 0 ? (
+        <EmptyState
+          icon={Undo2}
+          title={status ? "Ийм төлөвтэй хүсэлт алга" : "Буцаалтын хүсэлт алга"}
+          description={status ? "Өөр төлөв сонгоод үзнэ үү." : "Харилцагч захиалгынхаа хуудаснаас буцаалт хүсмэгц энд харагдана."}
+          action={
+            status ? (
+              <Button variant="secondary" size="sm" asChild>
+                <Link href="/admin/returns">Бүх хүсэлт харах</Link>
+              </Button>
+            ) : undefined
+          }
+        />
+      ) : (
+        <>
+          <ReturnsTable rows={rows} />
+          <Pager page={page} perPage={PER_PAGE} total={count ?? 0} href={(p) => href({ page: p > 0 ? String(p + 1) : "" })} />
+        </>
+      )}
     </div>
   );
 }

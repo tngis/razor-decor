@@ -1,170 +1,128 @@
-import { X } from "lucide-react";
+import { ShoppingCart, X } from "lucide-react";
 import Link from "next/link";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { OrdersTable } from "@/features/admin/orders-table";
+import { OrdersTable } from "@/features/admin/orders/orders-table";
 import {
   ADMIN_ORDER_TABS,
   DATE_PRESETS,
   PAGE_SIZE,
   adminOrderCounts,
+  defaultSort,
   listAdminOrders,
   parseAdminOrderFilters,
-  type AdminOrderFilters,
-  type AdminOrderSort,
 } from "@/features/admin/orders/queries";
+import { Button } from "@/features/admin/ui/button";
+import { Card } from "@/features/admin/ui/card";
+import { DateRangeFilter } from "@/features/admin/ui/date-range-filter";
+import { EmptyState } from "@/features/admin/ui/empty-state";
+import { FilterChip, FilterPanel } from "@/features/admin/ui/filter-chip";
+import { FilterSegment } from "@/features/admin/ui/filter-segment";
+import { PageHeader } from "@/features/admin/ui/page-header";
+import { Pager, leaveEmptyPage, makeHref } from "@/features/admin/ui/pager";
+import { SearchField } from "@/features/admin/ui/search-field";
 import { formatDayChip } from "@/lib/delivery";
-import { cn } from "@/lib/utils";
 
 export const metadata = { title: "Захиалга" };
 
-/** Builds /admin/orders?… keeping every current filter, so filters survive paging and sharing. */
-function hrefWith(f: AdminOrderFilters, patch: Partial<Record<keyof AdminOrderFilters, string | number | null>>) {
-  const base: Record<string, string> = {
-    status: f.tab === "all" ? "" : f.tab,
-    q: f.q,
-    range: f.range,
-    from: f.from,
-    to: f.to,
-    deliver: f.deliver,
-    sort: f.sort,
-    dir: f.dir,
-    page: f.page > 1 ? String(f.page) : "",
-  };
-  const map: Record<string, string> = { tab: "status" };
-  for (const [k, v] of Object.entries(patch)) base[map[k] ?? k] = v == null ? "" : String(v);
-  const qs = new URLSearchParams(Object.entries(base).filter(([, v]) => v));
-  const s = qs.toString();
-  return s ? `/admin/orders?${s}` : "/admin/orders";
-}
+const dayLabel = (day: string) => (day === "pickup" ? "Очиж авах" : formatDayChip(day));
 
 export default async function AdminOrdersPage({ searchParams }: PageProps<"/admin/orders">) {
   const f = parseAdminOrderFilters(await searchParams);
-  const [{ rows, total }, counts] = await Promise.all([listAdminOrders(f), adminOrderCounts()]);
-  const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const [{ rows, total, error }, counts] = await Promise.all([listAdminOrders(f), adminOrderCounts()]);
 
-  const sortLink = Object.fromEntries(
-    (["number", "created", "deliver", "name", "total"] as AdminOrderSort[]).map((col) => {
-      const active = f.sort === col;
-      // asc -> desc -> back to default (third click resets)
-      const next = !active ? { sort: col, dir: col === "deliver" ? "asc" : "desc" } : f.dir === "asc" ? { sort: col, dir: "desc" } : { sort: null, dir: null };
-      return [col, { href: hrefWith(f, { ...next, page: null }), arrow: active ? (f.dir === "asc" ? "↑" : "↓") : null }];
-    }),
-  ) as Record<AdminOrderSort, { href: string; arrow: string | null }>;
-
-  const filtered = f.q || f.range || f.from || f.to || f.deliver;
+  const initial = defaultSort(f.tab);
+  const isInitial = f.sort === initial.id && f.dir === initial.dir;
+  const filters = {
+    status: f.tab === "all" ? "" : f.tab,
+    q: f.q,
+    deliver: f.deliver,
+    sort: isInitial ? "" : f.sort,
+    dir: isInitial ? "" : f.dir,
+  };
+  // Every filter is in the URL, and changing one keeps the others.
+  const href = makeHref("/admin/orders", { ...filters, range: f.range, from: f.from, to: f.to });
+  const hasFilter = f.tab !== "all" || f.q || f.range || f.from || f.to || f.deliver;
+  leaveEmptyPage(f.page - 1, rows, error, href());
 
   return (
-    <div className="flex flex-col gap-5">
-      <div className="flex flex-wrap items-baseline gap-3">
-        <h1 className="text-3xl font-bold">Захиалга</h1>
-        <span className="text-muted-foreground">{total.toLocaleString("mn-MN")}</span>
-      </div>
+    <div className="space-y-6">
+      <PageHeader title="Захиалга" count={total} />
 
-      <nav className="-mx-1 flex gap-1 overflow-x-auto border-b px-1" aria-label="Төлөв">
-        {ADMIN_ORDER_TABS.map((t) => {
-          const badge = t.key === "paid" ? counts.toPrepare : t.key === "pending_payment" ? counts.awaiting : 0;
-          return (
-            <Link
+      <FilterPanel>
+        <FilterSegment label="Төлвөөр шүүх">
+          {ADMIN_ORDER_TABS.map((t) => (
+            <FilterChip
               key={t.key}
-              href={hrefWith(f, { tab: t.key === "all" ? null : t.key, deliver: null, page: null, sort: null, dir: null })}
-              className={cn(
-                "-mb-px flex min-h-11 items-center gap-1.5 whitespace-nowrap border-b-2 px-3 text-sm font-medium",
-                f.tab === t.key ? "border-foreground" : "border-transparent text-muted-foreground hover:text-foreground",
-              )}
-            >
-              {t.label}
-              {badge ? <span className={cn("rounded-full px-1.5 text-xs", t.key === "paid" ? "bg-foreground text-background" : "bg-muted")}>{badge}</span> : null}
-            </Link>
-          );
-        })}
-      </nav>
-
-      {f.tab === "paid" && counts.prepDays.length ? (
-        <div className="flex flex-wrap items-center gap-2 text-sm">
-          <span className="text-muted-foreground">Хүргэх өдөр:</span>
-          <Chip href={hrefWith(f, { deliver: null, page: null })} active={!f.deliver}>
-            Бүх өдөр
-          </Chip>
-          {counts.prepDays.map(([day, n]) => (
-            <Chip key={day || "none"} href={hrefWith(f, { deliver: day || null, page: null })} active={f.deliver === day && !!day}>
-              {day ? formatDayChip(day) : "Очиж авах"} ({n})
-            </Chip>
+              variant="segment"
+              label={t.label}
+              count={(t.key === "paid" ? counts.toPrepare : t.key === "pending_payment" ? counts.awaiting : 0) || undefined}
+              // Another status starts with its own order and all days.
+              href={href({ status: t.key === "all" ? "" : t.key, deliver: "", sort: "", dir: "" })}
+              active={f.tab === t.key}
+            />
           ))}
-        </div>
-      ) : f.deliver ? (
-        <div className="text-sm">
-          <Link href={hrefWith(f, { deliver: null })} className="inline-flex items-center gap-1 rounded-full border px-3 py-1">
-            Хүргэх өдөр: {formatDayChip(f.deliver)} <X className="size-3.5" aria-hidden />
-          </Link>
-        </div>
-      ) : null}
+        </FilterSegment>
 
-      <form className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-end" action="/admin/orders">
-        {f.tab !== "all" ? <input type="hidden" name="status" value={f.tab} /> : null}
-        {f.deliver ? <input type="hidden" name="deliver" value={f.deliver} /> : null}
-        <Input name="q" defaultValue={f.q} placeholder="Дугаар / нэр / утас" className="col-span-2 h-10 sm:w-56" aria-label="Захиалга хайх" />
-        <label className="flex flex-col text-xs text-muted-foreground">
-          Эхлэх
-          <Input type="date" name="from" defaultValue={f.from} className="h-10 sm:w-40" />
-        </label>
-        <label className="flex flex-col text-xs text-muted-foreground">
-          Дуусах
-          <Input type="date" name="to" defaultValue={f.to} className="h-10 sm:w-40" />
-        </label>
-        <Button type="submit" size="sm" className="h-10">
-          Шүүх
-        </Button>
-        {filtered ? (
-          <Button size="sm" variant="ghost" className="h-10" asChild>
-            <Link href={hrefWith(f, { q: null, range: null, from: null, to: null, deliver: null, page: null })}>Цэвэрлэх</Link>
-          </Button>
+        {f.tab === "paid" && counts.prepDays.length > 0 ? (
+          <div className="no-scrollbar relative -mx-3 flex items-center gap-2 overflow-x-auto px-3 md:mx-0 md:flex-wrap md:px-0">
+            <span className="shrink-0 text-xs text-muted-foreground">Хүргэх өдөр</span>
+            <FilterChip label="Бүх өдөр" href={href({ deliver: "" })} active={!f.deliver} />
+            {counts.prepDays.map(([day, n]) => (
+              <FilterChip key={day} label={`${dayLabel(day)} (${n})`} href={href({ deliver: day })} active={f.deliver === day} />
+            ))}
+          </div>
+        ) : f.deliver ? (
+          <div className="flex items-center gap-2 text-xs">
+            <span className="text-muted-foreground">Хүргэх өдөр</span>
+            <Link
+              href={href({ deliver: "" })}
+              aria-label={`Хүргэх өдрийн шүүлтийг арилгах: ${dayLabel(f.deliver)}`}
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-full bg-cta px-3 font-medium text-cta-foreground md:min-h-8"
+            >
+              {dayLabel(f.deliver)}
+              <X className="size-3.5" aria-hidden />
+            </Link>
+          </div>
         ) : null}
-      </form>
-      <div className="flex flex-wrap gap-2 text-sm">
-        {DATE_PRESETS.map((p) => (
-          <Chip key={p.key} href={hrefWith(f, { range: f.range === p.key ? null : p.key, from: null, to: null, page: null })} active={f.range === p.key}>
-            {p.label}
-          </Chip>
-        ))}
-      </div>
 
-      {rows.length ? (
-        <OrdersTable rows={rows} sortLink={sortLink} />
-      ) : (
-        <div className="flex flex-col items-center gap-3 rounded-lg border bg-background p-10 text-center text-muted-foreground">
-          Энэ шүүлтэд тохирох захиалга алга
-          <Button variant="outline" size="sm" asChild>
-            <Link href="/admin/orders">Бүх захиалга харах</Link>
-          </Button>
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
+          <SearchField label="Хайлт: дугаар, нэр, утас" placeholder="Дугаар / нэр / утас" button />
+          <DateRangeFilter
+            tone="soft"
+            className="no-scrollbar relative -mx-3 w-[calc(100%+1.5rem)] flex-nowrap overflow-x-auto px-3 md:mx-0 md:w-auto md:flex-wrap md:px-0"
+            basePath="/admin/orders"
+            params={filters}
+            param="range"
+            presets={[{ key: "", label: "Бүх хугацаа" }, ...DATE_PRESETS]}
+            active={f.range}
+            from={f.from}
+            to={f.to}
+          />
         </div>
+      </FilterPanel>
+
+      {error ? (
+        <Card role="alert" className="p-5 text-sm text-danger">
+          Захиалгуудыг уншиж чадсангүй. Хуудсаа шинэчилнэ үү.
+        </Card>
+      ) : rows.length === 0 ? (
+        <EmptyState
+          icon={ShoppingCart}
+          title={hasFilter ? "Энэ шүүлтэд тохирох захиалга алга" : "Захиалга алга"}
+          description={hasFilter ? "Шүүлтүүрээ өөрчилж эсвэл цэвэрлээд дахин үзнэ үү." : "Худалдан авагч эхний захиалгаа өгмөгц энд харагдана."}
+          action={
+            hasFilter ? (
+              <Button variant="secondary" size="sm" asChild>
+                <Link href="/admin/orders">Бүх захиалга харах</Link>
+              </Button>
+            ) : undefined
+          }
+        />
+      ) : (
+        <>
+          <OrdersTable rows={rows} sorting={{ id: f.sort, dir: f.dir }} initial={initial} />
+          <Pager page={f.page - 1} perPage={PAGE_SIZE} total={total} href={(p) => href({ page: p > 0 ? String(p + 1) : "" })} />
+        </>
       )}
-
-      {pages > 1 ? (
-        <nav className="flex items-center justify-center gap-2 text-sm" aria-label="Хуудас">
-          {f.page > 1 ? (
-            <Button size="sm" variant="outline" asChild>
-              <Link href={hrefWith(f, { page: f.page - 1 })}>Өмнөх</Link>
-            </Button>
-          ) : null}
-          <span>
-            {f.page} / {pages}
-          </span>
-          {f.page < pages ? (
-            <Button size="sm" variant="outline" asChild>
-              <Link href={hrefWith(f, { page: f.page + 1 })}>Дараах</Link>
-            </Button>
-          ) : null}
-        </nav>
-      ) : null}
     </div>
-  );
-}
-
-function Chip({ href, active, children }: { href: string; active: boolean; children: React.ReactNode }) {
-  return (
-    <Link href={href} className={cn("rounded-full border px-3 py-1", active ? "border-foreground bg-foreground text-background" : "border-border-strong hover:bg-muted")}>
-      {children}
-    </Link>
   );
 }

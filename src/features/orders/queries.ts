@@ -146,6 +146,8 @@ export async function getMyOrders(tab: MyOrdersTab = "all", limit = 50): Promise
 export type CncView = {
   id: string;
   number: string;
+  /** Null for a guest. */
+  userId: string | null;
   status: CncStatus;
   customerName: string;
   phone: string;
@@ -175,6 +177,7 @@ export async function getCncView(id: string): Promise<CncView | null> {
   return {
     id: c.id,
     number: c.number,
+    userId: c.user_id,
     status: c.status,
     customerName: c.customer_name,
     phone: c.phone,
